@@ -1,0 +1,14 @@
+/dist/
+/webview/*.nupkg
+/.vs/
+bin/
+obj/
+*.user
+*.suo
+.env
+.env.*
+/m0/
+/m1/
+/m2/
+/01-KD-Desktop-Design-Notes.md
+/02-Windows-Cursor-Studio-Spec.md

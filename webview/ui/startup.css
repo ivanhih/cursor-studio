@@ -1,0 +1,18 @@
+.startup-overlay {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  opacity: 1;
+  background: linear-gradient(132deg, #e1e5fd, #e0f4f2);
+  color: #2e2b51;
+}
+.startup-overlay.is-leaving { opacity: 0; pointer-events: none; transition: opacity 320ms ease-out; }
+.startup-mascot, .startup-label, .startup-dots { position: absolute; left: 50%; translate: -50% 0; }
+.startup-mascot { top: calc(50% - 78px); width: 107px; height: 107px; }
+.startup-label { top: calc(50% + 47px); font: 14.67px 'Microsoft YaHei UI', sans-serif; }
+.startup-dots { top: calc(50% + 80px); display: flex; gap: 8px; }
+.startup-dots span { width: 6px; height: 6px; border-radius: 50%; background: #5f4bc7; }
+@media (forced-colors: active) {
+  .startup-overlay { background: Canvas; color: CanvasText; }
+  .startup-dots span { background: CanvasText; }
+}

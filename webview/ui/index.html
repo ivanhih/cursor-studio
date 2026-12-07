@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Cursor Studio</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="startup.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="startup-overlay" id="startup-overlay" aria-hidden="true">
+    <img class="startup-mascot" src="mascot.png" alt="">
+    <div class="startup-label">正在加载皮肤库</div>
+    <div class="startup-dots"><span></span><span></span><span></span></div>
+  </div>
+  <main class="workspace" id="workspace" inert>
+    <div class="page-actions system-actions" id="system-actions">
+        <span class="sys-pill"><span class="sys-dot" aria-hidden="true"></span><span id="global-state">正在读取 Windows 方案</span></span>
+        <details id="system-menu" class="system-menu">
+          <summary aria-label="系统操作">⋯</summary>
+          <div class="menu-items">
+            <button type="button" data-system="Undo">撤销上次应用</button>
+            <button type="button" data-system="Reset">恢复 Windows 默认</button>
+            <button type="button" data-system="Recover">恢复中断操作</button>
+            <button type="button" id="trash">皮肤回收站</button>
+          </div>
+        </details>
+    </div>
+
+    <div class="notice" id="notice" role="status" aria-live="polite" hidden><span id="notice-message"></span><button type="button" class="text-button" id="cancel" hidden>取消导入</button><button type="button" class="text-button" id="result-undo" hidden>撤销</button></div>
+
+    <section class="content home" id="home-page" aria-labelledby="home-title">
+      <div class="title-row home-title">
+        <div><h1 id="home-title" tabindex="-1">我的皮肤</h1><p>选择一套皮肤，预览每种指针效果。</p></div>
+        <div class="page-actions" id="home-actions">
+          <button type="button" class="button icon-button" id="settings" aria-label="设置" title="设置">
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"/><path d="M9.6 3.5h4.8l.5 2.3 1.4.8 2.2-.7 2.4 4.2-1.7 1.6v1.6l1.7 1.6-2.4 4.2-2.2-.7-1.4.8-.5 2.3H9.6l-.5-2.3-1.4-.8-2.2.7-2.4-4.2 1.7-1.6v-1.6l-1.7-1.6 2.4-4.2 2.2.7 1.4-.8z"/>
+            </svg>
+          </button>
+          <button id="import" type="button" class="button primary"><span aria-hidden="true">＋</span> 导入皮肤</button>
+        </div>
+      </div>
+      <div class="home-toolbar">
+        <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" aria-label="搜索皮肤" placeholder="搜索皮肤" autocomplete="off"></label>
+        <button type="button" class="button" id="example">添加示例</button>
+      </div>
+      <div class="theme-list" id="themes" aria-label="已保存皮肤"></div>
+      <div id="home-empty" class="empty">
+        <div class="empty-mark" aria-hidden="true">↖</div><h2>添加第一套皮肤</h2><p>拖入 ZIP、文件夹或一组 CUR／ANI 文件。</p>
+        <button type="button" class="button empty-example" id="empty-example">试用内置示例</button>
+      </div>
+    </section>
+
+    <section class="content detail" id="detail-page" aria-label="光标角色" hidden>
+      <button type="button" id="back" class="button back"><span aria-hidden="true">←</span> 返回皮肤库</button>
+      <div class="title-row">
+        <div><div class="title-line"><h1 id="theme-name" tabindex="-1">皮肤预览</h1><span id="theme-state" class="theme-badge" hidden></span></div><p id="coverage"></p></div>
+        <div class="page-actions detail-actions" id="detail-actions"><button type="button" class="button" id="edit-mapping">编辑映射</button><button type="button" class="button primary" id="apply" disabled>应用到 Windows <span aria-hidden="true">↗</span></button></div>
+      </div>
+      <div class="preferences" aria-label="预览设置">
+        <label class="size-control"><span>指针大小 <output id="size-value" for="size">1</output></span><input type="range" min="1" max="15" value="1" id="size"><small id="window-size">正在读取 Windows 大小</small></label>
+        <label class="animate-control"><input id="auto-animate" type="checkbox"><span>卡片动画预览</span></label>
+      </div>
+      <div class="toolbar" id="toolbar">
+        <div class="filters" role="group" aria-label="筛选角色">
+          <button type="button" data-filter="all" aria-pressed="true">全部 <span id="all-count"></span></button>
+          <button type="button" data-filter="missing" aria-pressed="false">缺失 <span id="missing-count"></span></button>
+          <button type="button" data-filter="animated" aria-pressed="false">动画 <span id="animated-count"></span></button>
+        </div>
+        <div class="backgrounds" role="group" aria-label="卡片背景">
+          <button type="button" data-bg="light" aria-label="浅色背景" title="浅色背景" aria-pressed="true"><span class="swatch light"></span></button>
+          <button type="button" data-bg="dark" aria-label="深色背景" title="深色背景" aria-pressed="false"><span class="swatch dark"></span></button>
+          <button type="button" data-bg="board" aria-label="棋盘格背景" title="棋盘格背景" aria-pressed="false"><span class="swatch board"></span></button>
+        </div>
+      </div>
+      <div id="role-grid" class="role-grid" data-background="light" aria-label="角色卡片"></div>
+      <p id="detail-loading" class="detail-loading" role="status" hidden>正在读取指针角色…</p>
+      <div id="empty" class="empty" hidden><h2>没有符合条件的角色</h2></div>
+    </section>
+  </main>
+
+  <aside class="skin-peek" id="skin-peek" role="tooltip" hidden>
+    <div class="peek-grid" id="peek-grid"></div>
+    <div class="peek-caption"><strong id="peek-title"></strong><span id="peek-description"></span></div>
+  </aside>
+
+  <dialog id="confirm-reset"><form method="dialog"><h2>恢复 Windows 默认？</h2><p>恢复 15 个标准角色的默认指针，可撤销。</p><div class="dialog-actions"><button class="button" value="cancel" autofocus>取消</button><button class="button primary" value="reset">恢复默认</button></div></form></dialog>
+  <dialog id="rename-dialog" aria-labelledby="rename-title"><form method="dialog"><h2 id="rename-title">重命名皮肤</h2><label class="dialog-field">皮肤名称<input id="rename-name" maxlength="100" required autocomplete="off"></label><div class="dialog-actions"><button class="button" value="cancel" formnovalidate>取消</button><button class="button primary" value="save">保存名称</button></div></form></dialog>
+  <dialog id="delete-dialog"><form method="dialog"><h2>移到回收站？</h2><p>可从回收站还原这套皮肤。</p><div class="dialog-actions"><button class="button" value="cancel" autofocus>取消</button><button class="button primary" value="delete">移到回收站</button></div></form></dialog>
+  <dialog id="trash-dialog"><form method="dialog"><h2>皮肤回收站</h2><div class="trash-list" id="trash-list"></div><div class="dialog-actions"><button class="button" value="close">关闭</button></div></form></dialog>
+  <dialog id="mapping-dialog" class="mapping-dialog" aria-labelledby="mapping-title">
+    <form id="mapping-form">
+      <header class="mapping-header"><div><h2 id="mapping-title">编辑角色映射</h2><p id="mapping-instructions"></p></div><button type="button" class="button" id="mapping-upload">＋ 添加 CUR／ANI</button></header>
+      <label class="dialog-field" id="mapping-name-field">皮肤名称<input id="mapping-name" maxlength="100" autocomplete="off"></label>
+      <div class="mapping-rows" id="mapping-rows"></div>
+      <p class="mapping-message" id="mapping-message" role="status"></p>
+      <div class="dialog-actions"><button type="button" class="button" id="mapping-cancel">取消</button><button type="submit" class="button primary" id="mapping-submit">保留修改</button></div>
+    </form>
+  </dialog>
+  <dialog id="role-edit-dialog" class="role-edit-dialog" aria-labelledby="role-edit-title">
+    <h2 id="role-edit-title"></h2>
+    <div class="role-edit-preview" id="role-edit-preview" aria-label="指针预览">
+      <span id="role-edit-placeholder" class="glyph-placeholder" aria-hidden="true"></span>
+      <img id="role-edit-glyph" class="glyph" alt="" hidden>
+      <img id="role-edit-mask" class="glyph invert" alt="" hidden>
+    </div>
+    <div class="role-edit-file"><div><span id="role-edit-caption">当前映射</span><strong id="role-edit-name"></strong></div><span id="role-edit-kind"></span></div>
+    <p id="role-edit-message" class="mapping-message" role="status"></p>
+    <div class="dialog-actions role-edit-actions">
+      <button type="button" class="button" id="role-replace">替换</button>
+      <button type="button" class="button" id="role-edit-close" autofocus>关闭</button>
+      <button type="button" class="button primary" id="role-edit-save" disabled>保存</button>
+    </div>
+  </dialog>
+  <dialog id="import-picker" class="import-picker" aria-labelledby="import-picker-title">
+    <h2 id="import-picker-title">导入皮肤</h2>
+    <p>选择 ZIP 皮肤包或文件夹，按住 Ctrl 可多选。点文件夹右侧的箭头可浏览内容。</p>
+    <div class="picker-location">
+      <div id="picker-places" role="group" aria-label="常用位置"></div>
+      <div class="picker-list-panel">
+        <div class="picker-address">
+          <button class="button" id="picker-up" type="button" aria-label="上一级文件夹" title="上一级文件夹" disabled>↑</button>
+          <span id="picker-path"></span>
+        </div>
+        <div id="picker-entries" role="group" aria-label="文件夹与 ZIP 文件"></div>
+      </div>
+    </div>
+    <div class="picker-footer">
+      <span id="picker-status" role="status"></span>
+      <div class="dialog-actions">
+        <button class="button" type="button" id="picker-cancel">取消</button>
+        <button class="button primary" type="button" id="picker-submit" disabled>导入</button>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="settings-dialog" aria-labelledby="settings-title">
+    <form method="dialog">
+      <h2 id="settings-title">设置</h2>
+      <section class="settings-section" aria-labelledby="settings-peek-title">
+        <h3 id="settings-peek-title">悬停预览</h3>
+        <p>鼠标移到皮肤卡片上时显示的格数</p>
+        <div class="filters peek-options" role="group" aria-label="悬停预览格数">
+          <button type="button" data-peek-count="1">1 格</button>
+          <button type="button" data-peek-count="3">3 格</button>
+          <button type="button" data-peek-count="6">6 格</button>
+          <button type="button" data-peek-count="9">9 格</button>
+        </div>
+      </section>
+      <div class="dialog-actions"><button class="button" value="close">完成</button></div>
+    </form>
+  </dialog>
+  <dialog id="role-reset-dialog" role="alertdialog" aria-labelledby="role-reset-title" aria-describedby="role-reset-description">
+    <form method="dialog">
+      <h2 id="role-reset-title"></h2>
+      <p id="role-reset-description">将这个角色还原为皮肤最初的映射。点击「应用到 Windows」后生效。</p>
+      <div class="dialog-actions"><button class="button" value="cancel" autofocus>取消</button><button class="button primary" value="restore">确认恢复</button></div>
+    </form>
+  </dialog>
+  <dialog id="leave-dialog" aria-labelledby="leave-title"><form method="dialog"><h2 id="leave-title">应用改动后离开？</h2><p>角色映射或指针大小有改动。点击「应用并离开」会保存改动并更新 Windows。</p><div class="dialog-actions leave-actions"><button class="button" value="cancel" autofocus>继续编辑</button><button class="button" value="discard">放弃修改</button><button class="button primary" value="apply">应用并离开</button></div></form></dialog>
+  <dialog id="progress-dialog" role="alertdialog" aria-labelledby="progress-title" aria-describedby="progress-stage"><div class="progress-card"><h2 id="progress-title">正在应用到 Windows</h2><p id="progress-stage" role="status">正在检查指针文件</p><progress id="progress-bar" value="0" max="100" aria-label="系统指针操作进度"></progress><output id="progress-value" for="progress-bar">0%</output></div></dialog>
+</body>
+</html>

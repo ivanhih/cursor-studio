@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="tile" x2=".78" y2="1"><stop stop-color="#9c83f7"/><stop offset="1" stop-color="#5540c1"/></linearGradient>
+    <linearGradient id="hair" x2=".6" y2="1"><stop stop-color="#f4e5ff"/><stop offset="1" stop-color="#bdb0fd"/></linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="57" fill="url(#tile)"/>
+  <path d="M35 64 Q35 34 66 34 H100" fill="none" stroke="#d5c5ff" stroke-opacity=".5" stroke-width="5" stroke-linecap="round"/>
+  <path d="M55 105 Q43 72 57 45 Q81 47 100 73 M156 70 Q176 46 198 46 Q210 77 198 104" fill="url(#hair)" stroke="#352564" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M62 59 Q63 56 81 76 L66 85 Z M193 60 Q179 65 174 76 L190 83 Z" fill="#faabce"/>
+  <path d="M51 128 Q48 77 85 71 Q117 57 144 67 Q200 68 205 126 L209 156 Q212 175 195 179 Q197 202 170 207 H81 Q56 206 55 180 Q38 175 46 154 Z" fill="url(#hair)" stroke="#352564" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M68 131 Q81 135 106 109 Q112 132 124 134 Q142 133 151 115 Q164 135 188 137 L188 155 Q187 194 130 200 Q74 198 68 157 Z" fill="#fff3f1" stroke="#50336e" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M84 144 Q91 136 101 141 M155 141 Q165 136 172 144" fill="none" stroke="#51346d" stroke-width="5" stroke-linecap="round"/>
+  <ellipse cx="96" cy="154" rx="8" ry="11" fill="#3f285e"/><ellipse cx="160" cy="154" rx="8" ry="11" fill="#3f285e"/>
+  <circle cx="99" cy="150" r="3" fill="#fff"/><circle cx="163" cy="150" r="3" fill="#fff"/>
+  <ellipse cx="82" cy="169" rx="9" ry="4" fill="#f7a1c4"/><ellipse cx="173" cy="169" rx="9" ry="4" fill="#f7a1c4"/>
+  <path d="M120 170 Q124 176 128 171 Q132 176 136 170" fill="none" stroke="#5c3673" stroke-width="4" stroke-linecap="round"/>
+  <path d="M181 172 L219 192 L203 196 L211 210 L200 217 L192 202 L181 213 Z" fill="#fff" stroke="#392468" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M31 111 H43 M37 105 V117 M216 113 H226 M221 108 V118" stroke="#fbe8ff" stroke-width="4" stroke-linecap="round"/>
+</svg>

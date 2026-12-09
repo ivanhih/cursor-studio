@@ -1,7 +1,7 @@
 {
   "name": "cursor-studio",
   "productName": "Cursor Studio",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "A Windows cursor theme manager",
   "author": "ivanhih",
   "private": true,

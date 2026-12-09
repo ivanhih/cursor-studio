@@ -8,12 +8,15 @@ using System.Threading.Tasks;
 internal sealed class WindowsCursorResult
 {
     public readonly int ExitCode;
-    public readonly string Text;
+    public readonly string Output;
+    public readonly string Diagnostics;
+    public string ErrorMessage { get { return Diagnostics.Length > 0 ? Diagnostics : Output; } }
 
-    public WindowsCursorResult(int exitCode, string text)
+    public WindowsCursorResult(int exitCode, string output, string diagnostics)
     {
         ExitCode = exitCode;
-        Text = text;
+        Output = output;
+        Diagnostics = diagnostics;
     }
 }
 
@@ -21,6 +24,7 @@ internal static class WindowsCursorBackend
 {
     private const string Bootstrap = @"
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 try {
     $launcherAssembly = [Reflection.Assembly]::LoadFrom($env:CURSOR_STUDIO_LAUNCHER)
@@ -73,8 +77,7 @@ try {
                 else output.AppendLine(line);
             }
             process.WaitForExit();
-            string text = (output.ToString() + errors.GetAwaiter().GetResult()).Trim();
-            return new WindowsCursorResult(process.ExitCode, text);
+            return new WindowsCursorResult(process.ExitCode, output.ToString().Trim(), errors.GetAwaiter().GetResult().Trim());
         }
     }
 }

@@ -517,7 +517,7 @@ internal sealed partial class WebWindow : IDisposable
                 LogOperation(action, response.ExitCode, timer.ElapsedMilliseconds);
                 return response;
             });
-            if (result.ExitCode != 0) Notice(result.Text + (savedMapping ? " 映射已保存，可以重试应用。" : ""), "error");
+            if (result.ExitCode != 0) Notice(result.ErrorMessage + (savedMapping ? " 映射已保存，可以重试应用。" : ""), "error");
             else if (action == "Apply")
             {
                 applied = true;
@@ -532,7 +532,7 @@ internal sealed partial class WebWindow : IDisposable
             }
             else if (action == "Undo") Notice("已撤销上次系统变更。");
             else if (action == "Reset") Notice("已恢复 Windows 默认。", undo: true);
-            else Notice(result.Text.Contains("No interrupted") ? "没有中断的操作。" : "已完成恢复检查。");
+            else Notice(result.Output.Contains("No interrupted") ? "没有中断的操作。" : "已完成恢复检查。");
         }
         catch (Exception error) { Notice(error.Message, "error"); }
         finally
@@ -637,7 +637,7 @@ internal sealed partial class WebWindow : IDisposable
                 var result = await Task.Run(() => WindowsCursorBackend.Run("DesktopStatus"));
                 if (!busy && !closed.IsCancellationRequested)
                 {
-                    var state = result.ExitCode == 0 ? json.Deserialize<Dictionary<string, object>>(result.Text) : null;
+                    var state = result.ExitCode == 0 ? json.Deserialize<Dictionary<string, object>>(result.Output) : null;
                     string kind = state == null ? null : Get(state, "Kind");
                     systemKind = kind;
                     active = kind == "Applied" ? Get(state, "ThemeId") : null;

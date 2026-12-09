@@ -1,4 +1,5 @@
 /dist/
+/node_modules/
 /webview/*.nupkg
 /.vs/
 bin/

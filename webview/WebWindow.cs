@@ -1,22 +1,19 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
-using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
-using Microsoft.Web.WebView2.Core;
-using Microsoft.Web.WebView2.WinForms;
 
-internal sealed partial class WebWindow : Form
+internal sealed partial class WebWindow : IDisposable
 {
-    private const string Host = "cursor-studio.local";
-    private const string Page = "https://" + Host + "/index.html";
-    private readonly WebView2 web = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(246, 247, 251) };
     private readonly DesktopLibrary library;
-    private readonly string profile;
+    private readonly SynchronizationContext dispatcher;
+    private readonly Action<string> output;
+    private readonly bool canWriteWindows;
     private readonly string lastSelection;
     private readonly string logFile;
     private readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024, RecursionLimit = 16 };
@@ -25,7 +22,6 @@ internal sealed partial class WebWindow : Form
     private readonly SemaphoreSlim rasterSlots = new SemaphoreSlim(2);
     private readonly SemaphoreSlim coverSlot = new SemaphoreSlim(1);
     private readonly PreviewCache cache;
-    private readonly StartupSplash splash = new StartupSplash();
     private readonly System.Windows.Forms.Timer selectionTimer = new System.Windows.Forms.Timer { Interval = 180 };
     private readonly Dictionary<string, string> defaults = ReadDefaultArtwork();
     private List<StoredTheme> themes = new List<StoredTheme>();
@@ -33,91 +29,45 @@ internal sealed partial class WebWindow : Form
     private string active;
     private string family;
     private string system;
+    private string systemKind;
     private int size = 1;
     private bool busy, checking, checkAgain;
     private bool recoveryProbed;
-    private Task<List<StoredTheme>> startupLibrary;
+    private readonly Task<List<StoredTheme>> startupLibrary;
+    private readonly Random random = new Random();
+    private TaskCompletionSource<string> duplicateAnswer;
+    private string duplicateKey;
     private CancellationTokenSource importing;
 
-    public WebWindow(string root, string profile)
+    public WebWindow(string root, string dataDirectory, SynchronizationContext dispatcher, Action<string> output)
     {
         library = new DesktopLibrary(root);
-        this.profile = profile;
-        lastSelection = Path.Combine(Path.GetDirectoryName(profile), "last-theme.txt");
-        logFile = Path.Combine(Path.GetDirectoryName(profile), "operations.log");
-        cache = new PreviewCache(Path.Combine(Path.GetDirectoryName(profile), "preview-cache"));
-        Text = "Cursor Studio";
-        StartPosition = FormStartPosition.CenterScreen;
-        AutoScaleMode = AutoScaleMode.Dpi;
-        AutoScaleDimensions = new SizeF(96, 96);
-        ClientSize = new Size(1180, 842);
-        MinimumSize = new Size(650, 525);
-        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        Controls.Add(web);
-        Controls.Add(splash);
-        splash.BringToFront();
+        this.dispatcher = dispatcher;
+        this.output = output;
+        canWriteWindows = String.Equals(Path.GetFullPath(root), Path.GetFullPath(DesktopLibrary.LocalRoot), StringComparison.OrdinalIgnoreCase);
+        lastSelection = Path.Combine(dataDirectory, "last-theme.txt");
+        logFile = Path.Combine(dataDirectory, "operations.log");
+        cache = new PreviewCache(Path.Combine(dataDirectory, "preview-cache"));
+        startupLibrary = Task.Run(() => { var list = library.List(); library.CleanupAbandonedImports(); return list; });
         selectionTimer.Tick += (sender, args) => { selectionTimer.Stop(); WriteSelection(); };
-        Shown += async (sender, args) => await StartWeb();
-        Activated += async (sender, args) => { if (ready.Task.Status == TaskStatus.RanToCompletion) await CheckSystem(); };
-        FormClosing += (sender, args) =>
-        {
-            if (busy && !closeApproved) args.Cancel = true;
-            else if (!closeApproved && (editSession != null || dirtySize))
-            {
-                args.Cancel = true;
-                Post(new { type = "leaveRequested" });
-            }
-        };
-        FormClosed += (sender, args) =>
-        {
-            if (selectionTimer.Enabled) WriteSelection();
-            selectionTimer.Dispose();
-            closed.Cancel();
-        };
     }
 
-    private async Task StartWeb()
+    public void Dispose()
     {
-        try
-        {
-            string html = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "web");
-            if (!File.Exists(Path.Combine(html, "index.html"))) throw new InvalidOperationException("找不到界面文件。请将 ZIP 完整解压后再打开软件。");
-            startupLibrary = Task.Run(() => { var list = library.List(); library.CleanupAbandonedImports(); return list; });
-            var environment = await CoreWebView2Environment.CreateAsync(null, profile);
-            await web.EnsureCoreWebView2Async(environment);
-            CoreWebView2 core = web.CoreWebView2;
-            core.SetVirtualHostNameToFolderMapping(Host, html, CoreWebView2HostResourceAccessKind.Deny);
-            core.Settings.AreDevToolsEnabled = false;
-            core.Settings.AreDefaultContextMenusEnabled = false;
-            core.Settings.AreHostObjectsAllowed = false;
-            core.Settings.AreBrowserAcceleratorKeysEnabled = false;
-            core.Settings.IsStatusBarEnabled = false;
-            core.Settings.IsBuiltInErrorPageEnabled = false;
-            core.NavigationStarting += (sender, args) => { args.Cancel = !IsPage(args.Uri); };
-            core.NewWindowRequested += (sender, args) => args.Handled = true;
-            core.PermissionRequested += (sender, args) => args.State = CoreWebView2PermissionState.Deny;
-            core.DownloadStarting += (sender, args) => args.Cancel = true;
-            core.WebMessageReceived += Receive;
-            core.Navigate(Page);
-        }
-        catch (Exception error)
-        {
-            ready.TrySetException(error);
-            web.Visible = false;
-            splash.Dispose();
-            var label = new Label { Dock = DockStyle.Fill, Padding = new Padding(24), Font = new Font("Microsoft YaHei UI", 11),
-                Text = "无法启动 WebView2。请完整解压试用包，并确认已安装 Microsoft Edge WebView2 Runtime。\r\n\r\n" + error.Message };
-            Controls.Add(label);
-            label.BringToFront();
-        }
+        if (selectionTimer.Enabled) WriteSelection();
+        selectionTimer.Dispose();
+        closed.Cancel();
+        importing?.Cancel();
     }
-
-    private static bool IsPage(string address) { return String.Equals(address, Page, StringComparison.OrdinalIgnoreCase); }
 
     private void Post(object value)
     {
-        if (!IsDisposed && !closed.IsCancellationRequested && web.CoreWebView2 != null)
-            web.CoreWebView2.PostWebMessageAsJson(json.Serialize(value));
+        if (!closed.IsCancellationRequested) output(json.Serialize(value));
+    }
+
+    private void BeginInvoke(Action task)
+    {
+        dispatcher.Post(ignored => { if (!closed.IsCancellationRequested) task(); }, null);
     }
 
     private void SetBusy(bool value, string action)
@@ -213,22 +163,26 @@ internal sealed partial class WebWindow : Form
         catch (UnauthorizedAccessException) { }
     }
 
-    private async void Receive(object sender, CoreWebView2WebMessageReceivedEventArgs args)
+    internal async Task Receive(string message)
     {
-        if (!IsPage(args.Source) || args.WebMessageAsJson.Length > 4096) return;
+        if (closed.IsCancellationRequested || message.Length > 256 * 1024) return;
         try
         {
-            var input = json.Deserialize<Dictionary<string, object>>(args.WebMessageAsJson);
+            var input = json.Deserialize<Dictionary<string, object>>(message);
             if (input == null) return;
             switch (Get(input, "command"))
             {
                 case "ready":
-                    if (ready.Task.IsCompleted) return;
+                    if (ready.Task.Status == TaskStatus.RanToCompletion)
+                    {
+                        RefreshModel();
+                        Post(new { type = "launchFade", animate = SystemInformation.IsMenuAnimationEnabled });
+                        break;
+                    }
                     themes = await startupLibrary;
                     string last = File.Exists(lastSelection) && new FileInfo(lastSelection).Length <= 64 ? File.ReadAllText(lastSelection).Trim() : "";
                     selected = themes.Find(item => item.FamilyId == last) ?? themes.FirstOrDefault();
                     RefreshModel();
-                    splash.Dispose();
                     Post(new { type = "launchFade", animate = SystemInformation.IsMenuAnimationEnabled });
                     ready.TrySetResult(true);
                     await CheckSystem();
@@ -245,11 +199,10 @@ internal sealed partial class WebWindow : Form
                 case "submitImportPicker": await SubmitImportPicker(input); break;
                 case "closeImportPicker": CloseImportPicker(input); break;
                 case "drop":
-                    if (!busy && args.AdditionalObjects != null)
+                    if (!busy && importPicker == null)
                     {
-                        string[] paths = args.AdditionalObjects.OfType<CoreWebView2File>().Select(file => file.Path).Take(513).ToArray();
-                        if (paths.Length > 0 && paths.Length < 513) await Import(paths);
-                        else if (paths.Length >= 513) Notice("一次导入最多 512 项。", "error");
+                        string[] paths = GetPaths(input);
+                        if (paths.Length > 0) await Import(paths);
                     }
                     break;
                 case "cancel":
@@ -269,22 +222,36 @@ internal sealed partial class WebWindow : Form
                 case "mappingCancel": CancelMapping(input); break;
                 case "mappingDiscard": editSession = null; dirtySize = false; break;
                 case "mappingUpload":
-                    if (CurrentMapping(input) == null) break;
-                    using (var picker = new OpenFileDialog { Multiselect = CurrentMapping(input).SingleRole == null, Filter = "指针文件|*.cur;*.ani" })
-                        if (picker.ShowDialog(this) == DialogResult.OK) await UploadMapping(input, picker.FileNames);
-                    Post(new { type = "mappingUploadDone", key = Get(input, "key") });
+                    var uploadSession = CurrentMapping(input);
+                    if (uploadSession != null)
+                        Post(new { type = "chooseMappingFiles", key = uploadSession.Key, multiple = uploadSession.SingleRole == null });
+                    else Post(new { type = "mappingUploadDone", key = Get(input, "key") });
                     break;
                 case "mappingDrop":
-                    if (args.AdditionalObjects != null)
-                        await UploadMapping(input, args.AdditionalObjects.OfType<CoreWebView2File>().Select(file => file.Path).Take(513).ToArray());
+                    await UploadMapping(input, GetPaths(input));
                     Post(new { type = "mappingUploadDone", key = Get(input, "key") });
+                    break;
+                case "duplicateResponse":
+                    if (duplicateKey == Get(input, "key")) duplicateAnswer?.TrySetResult(Get(input, "choice"));
+                    break;
+                case "focused":
+                    if (ready.Task.Status == TaskStatus.RanToCompletion) await CheckSystem();
+                    break;
+                case "randomApply":
+                    await ApplyRandom(Get(input, "manual") == "yes");
+                    break;
+                case "requestClose":
+                    if (busy) Post(new { type = "quitBlocked" });
+                    else if (editSession != null || dirtySize) Post(new { type = "leaveRequested" });
+                    else Post(new { type = "quitApproved" });
                     break;
                 case "dirtySize":
                     object dirty;
                     dirtySize = input.TryGetValue("dirty", out dirty) && dirty is bool && (bool)dirty;
                     break;
                 case "closeWindow":
-                    if (!busy) { closeApproved = true; Close(); }
+                    if (!busy) Post(new { type = "quitApproved" });
+                    else Post(new { type = "quitBlocked" });
                     break;
                 case "rename":
                     StoredTheme renamed = ManagedTheme(input);
@@ -332,7 +299,11 @@ internal sealed partial class WebWindow : Form
         catch (Exception error)
         {
             if (closed.IsCancellationRequested) return;
-            if (!ready.Task.IsCompleted) ready.TrySetException(error);
+            if (!ready.Task.IsCompleted)
+            {
+                ready.TrySetException(error);
+                Post(new { type = "launchFade", animate = false });
+            }
             Notice(error.Message, "error");
         }
     }
@@ -464,10 +435,9 @@ internal sealed partial class WebWindow : Form
                 StoredTheme existing = await Task.Run(() => library.FindDuplicate(draft));
                 if (existing != null)
                 {
-                    DialogResult choice = MessageBox.Show(this, "库中已有相同的角色和文件。\r\n「是」打开已有皮肤，「否」保存副本。",
-                        "皮肤已存在", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
-                    if (choice == DialogResult.Cancel) { Notice("已取消导入。"); return; }
-                    if (choice == DialogResult.Yes) { SelectTheme(existing); Notice("已选中已有皮肤。"); continue; }
+                    string choice = await ChooseDuplicate();
+                    if (choice == "open") { SelectTheme(existing); Notice("已选中已有皮肤。"); continue; }
+                    if (choice != "copy") { Notice("已取消导入。"); return; }
                 }
                 Notice("正在保存到本地皮肤库…");
                 await Save(draft);
@@ -505,14 +475,20 @@ internal sealed partial class WebWindow : Form
         Notice(fallback ?? "已保存到皮肤库，打开皮肤后移入卡片即可试用。");
     }
 
-    private async Task SystemAction(string action, int requestedSize)
+    private async Task<bool> SystemAction(string action, int requestedSize, StoredTheme randomTheme = null)
     {
-        StoredTheme requested = selected;
-        if (action == "Apply" && requested == null) return;
+        if (!canWriteWindows)
+        {
+            Notice("隔离测试库仅用于验证界面和皮肤读取。");
+            return false;
+        }
+        bool automatic = randomTheme != null;
+        StoredTheme requested = randomTheme ?? selected;
+        if (action == "Apply" && requested == null) return false;
         SetBusy(true, action);
         var timer = System.Diagnostics.Stopwatch.StartNew();
         string title = action == "Apply" ? "正在应用到 Windows" : "正在恢复 Windows 指针";
-        Post(new { type = "progress", open = true, title, percent = 2, stage = "正在准备指针文件…" });
+        if (!automatic) Post(new { type = "progress", open = true, title, percent = 2, stage = "正在准备指针文件…" });
         bool applied = false;
         bool savedMapping = false;
         Action<int, string> progress = (percent, stage) =>
@@ -523,7 +499,7 @@ internal sealed partial class WebWindow : Form
         };
         try
         {
-            if (action == "Apply" && editSession != null && editSession.Theme == requested && editSession.Dirty)
+            if (!automatic && action == "Apply" && editSession != null && editSession.Theme == requested && editSession.Dirty)
             {
                 ThemeDraft draft = editSession.Draft;
                 StoredTheme before = requested;
@@ -537,7 +513,7 @@ internal sealed partial class WebWindow : Form
             string manifest = action == "Apply" ? library.ManifestPath(requested) : null;
             WindowsCursorResult result = await Task.Run(() =>
             {
-                WindowsCursorResult response = WindowsCursorBackend.Run(action, manifest, requestedSize, progress);
+                WindowsCursorResult response = WindowsCursorBackend.Run(action, manifest, requestedSize, automatic ? null : progress);
                 LogOperation(action, response.ExitCode, timer.ElapsedMilliseconds);
                 return response;
             });
@@ -552,7 +528,7 @@ internal sealed partial class WebWindow : Form
                 if (requestedSize > 0) size = requestedSize;
                 system = "Windows 当前：" + (allDefault ? "Windows 默认" : requested.Name);
                 Post(new { type = "status", active, family, system, size });
-                Notice("已应用 · " + requested.Roles.Count + " 个自定义、" + (15 - requested.Roles.Count) + " 个默认", undo: true);
+                Notice(automatic ? "已随机切换到「" + requested.Name + "」。" : "已应用 · " + requested.Roles.Count + " 个自定义、" + (15 - requested.Roles.Count) + " 个默认", undo: true);
             }
             else if (action == "Undo") Notice("已撤销上次系统变更。");
             else if (action == "Reset") Notice("已恢复 Windows 默认。", undo: true);
@@ -561,11 +537,67 @@ internal sealed partial class WebWindow : Form
         catch (Exception error) { Notice(error.Message, "error"); }
         finally
         {
-            Post(new { type = "progress", open = false });
+            if (!automatic) Post(new { type = "progress", open = false });
             SetBusy(false, null);
-            if (action == "Apply") Post(new { type = "applyResult", applied, selected = selected?.Id });
+            if (!automatic && action == "Apply") Post(new { type = "applyResult", applied, selected = selected?.Id });
             await CheckSystem();
         }
+        return applied;
+    }
+
+    private async Task<string> ChooseDuplicate()
+    {
+        duplicateKey = Guid.NewGuid().ToString("N");
+        duplicateAnswer = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Post(new { type = "chooseDuplicate", key = duplicateKey });
+        try { return await duplicateAnswer.Task; }
+        finally { duplicateKey = null; duplicateAnswer = null; }
+    }
+
+    private static string[] GetPaths(Dictionary<string, object> input)
+    {
+        if (!input.TryGetValue("paths", out object raw) || !(raw is IList list) || list.Count > 512) return new string[0];
+        return list.Cast<object>().OfType<string>().Where(path => path.Length > 0 && Path.IsPathRooted(path)).ToArray();
+    }
+
+    private async Task ApplyRandom(bool manual)
+    {
+        if (ready.Task.Status != TaskStatus.RanToCompletion || RotationBlocked())
+        {
+            Post(new { type = "randomResult", result = "blocked", manual });
+            return;
+        }
+
+        var eligible = themes.Where(theme => theme.Roles.Count > 0 && theme.Roles.Keys.All(role => library.AssetPath(theme, role) != null)).ToArray();
+        if (eligible.Length < 2)
+        {
+            Post(new { type = "randomResult", result = "insufficient", manual });
+            return;
+        }
+        if (checking)
+        {
+            Post(new { type = "randomResult", result = "blocked", manual });
+            return;
+        }
+        await CheckSystem();
+        if (RotationBlocked() || systemKind == null || systemKind == "Interrupted")
+        {
+            Post(new { type = "randomResult", result = "blocked", manual });
+            return;
+        }
+        var candidates = eligible.Where(theme => theme.FamilyId != family && themes.Contains(theme)).ToArray();
+        if (candidates.Length == 0)
+        {
+            Post(new { type = "randomResult", result = "insufficient", manual });
+            return;
+        }
+        bool switched = await SystemAction("Apply", 0, candidates[random.Next(candidates.Length)]);
+        Post(new { type = "randomResult", result = switched ? "applied" : "failed", manual });
+    }
+
+    private bool RotationBlocked()
+    {
+        return busy || editSession != null || dirtySize || importPicker != null;
     }
 
     private void LogOperation(string name, int status, long milliseconds)
@@ -607,6 +639,7 @@ internal sealed partial class WebWindow : Form
                 {
                     var state = result.ExitCode == 0 ? json.Deserialize<Dictionary<string, object>>(result.Text) : null;
                     string kind = state == null ? null : Get(state, "Kind");
+                    systemKind = kind;
                     active = kind == "Applied" ? Get(state, "ThemeId") : null;
                     family = kind == "Applied" ? Get(state, "FamilyId") : null;
                     object value;
@@ -614,10 +647,10 @@ internal sealed partial class WebWindow : Form
                     system = "Windows 当前：" + (kind == "Applied" ? Get(state, "Name") : kind == "Default" ? "Windows 默认" :
                         kind == "Changed" ? "系统已更改" : kind == "Interrupted" ? "等待恢复" : kind == "External" ? "外部方案" : "无法读取");
                     Post(new { type = "status", active, family, system, size });
-                    if (kind == "Interrupted" && !recoveryProbed)
+                    if (canWriteWindows && kind == "Interrupted" && !recoveryProbed)
                     {
                         recoveryProbed = true;
-                        BeginInvoke(new Action(async () => { if (!busy && !IsDisposed) await SystemAction("Recover", 0); }));
+                        BeginInvoke(new Action(async () => { if (!busy && !closed.IsCancellationRequested) await SystemAction("Recover", 0); }));
                     }
                 }
             } while (checkAgain && !busy && !closed.IsCancellationRequested);

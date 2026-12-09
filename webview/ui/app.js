@@ -1,6 +1,6 @@
 'use strict';
 
-const bridge = window.chrome?.webview;
+const bridge = window.cursorStudio;
 const byId = id => document.getElementById(id);
 const grid = byId('role-grid');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -37,6 +37,37 @@ let rolePreviewTimer = 0;
 let importView = null;
 
 function send(command, options = {}) { bridge?.postMessage({ command, ...options }); }
+
+function desktopSettings(state) {
+  const { settings, nextRotation, update } = state;
+  byId('random-enabled').checked = settings.randomEnabled;
+  const duration = byId('random-minutes');
+  if (document.activeElement !== duration) duration.value = settings.randomMinutes;
+  byId('launch-at-login').checked = settings.launchAtLogin;
+  byId('launch-at-login').disabled = !state.canLogin;
+  byId('auto-update').checked = settings.autoUpdate;
+  byId('auto-update').disabled = !state.mode;
+  const next = nextRotation ? new Date(nextRotation).toLocaleTimeString('zh-Hans', { hour: '2-digit', minute: '2-digit' }) : '';
+  byId('rotation-status').textContent = state.rotationFeedback ||
+    (next ? `预计 ${next} 切换。导入或编辑时会延后。` : '从皮肤库选择不同于当前 Windows 方案的皮肤。');
+  const name = state.mode === 'portable' ? '便携版' : '安装版';
+  const descriptions = {
+    idle: `${name} v${update.version}`,
+    checking: '正在检查 GitHub 更新…',
+    current: `${name} v${update.version} 已是最新版本。`,
+    'no-release': `当前 v${update.version}。GitHub 尚未发布更新包。`,
+    downloading: `正在下载 v${update.available}… ${update.progress}%`,
+    ready: `v${update.available} 已下载并校验，可重启更新。`,
+    error: update.message,
+    unsupported: `当前 v${update.version}。自动更新可在打包版中使用。`
+  };
+  byId('update-status').textContent = descriptions[update.phase];
+  byId('check-updates').disabled = !state.mode || ['checking', 'downloading', 'ready'].includes(update.phase);
+  byId('restart-update').hidden = update.phase !== 'ready';
+  const progress = byId('update-download-progress');
+  progress.hidden = update.phase !== 'downloading';
+  if (!progress.hidden) progress.value = update.progress;
+}
 function dpiScale() { return Math.max(75, Math.min(400, Math.round(devicePixelRatio * 100))); }
 function previewPixels(cover = false, peek = false) {
   const size = peek ? (peekCount === 1 ? 160 : 80) : cover ? 82 : Math.max(48 * (1 + 0.12 * (draftSize() - 1)), 32 + (draftSize() - 1) * 16);
@@ -919,6 +950,7 @@ bridge?.addEventListener('message', event => {
     updateHeader();
   }
   if (result.type === 'mapping') showMapping(result);
+  if (result.type === 'desktopSettings') desktopSettings(result);
   if (result.type === 'importPicker') showImportPicker(result);
   if (result.type === 'importPickerClosed' && importView?.key === result.key) {
     importView = null;
@@ -1031,7 +1063,17 @@ byId('settings').addEventListener('click', () => {
   clearPeek();
   byId('settings-dialog').showModal();
   byId('settings-dialog').querySelector('[aria-pressed=true]').focus();
+  send('desktopState');
 });
+for (const [id, setting] of [['random-enabled', 'randomEnabled'], ['launch-at-login', 'launchAtLogin'], ['auto-update', 'autoUpdate']]) {
+  byId(id).addEventListener('change', event => send('saveDesktopSettings', { settings: { [setting]: event.target.checked } }));
+}
+byId('random-minutes').addEventListener('change', event => {
+  if (event.target.reportValidity()) send('saveDesktopSettings', { settings: { randomMinutes: event.target.valueAsNumber } });
+});
+byId('random-now').addEventListener('click', () => send('randomNow'));
+byId('check-updates').addEventListener('click', () => send('checkUpdates'));
+byId('restart-update').addEventListener('click', () => send('restartUpdate'));
 for (const id of ['example', 'empty-example']) byId(id).addEventListener('click', () => send('example'));
 byId('apply').addEventListener('click', applyChanges);
 byId('edit-mapping').addEventListener('click', () => send('editMap'));
@@ -1063,7 +1105,10 @@ byId('leave-dialog').addEventListener('close', event => {
     sizeDrafts.delete(model.selected);
     send('mappingDiscard');
     finishLeave(target);
-  } else leaveTarget = null;
+  } else {
+    if (target === 'close') send('cancelQuit');
+    leaveTarget = null;
+  }
 });
 byId('mapping-form').addEventListener('submit', event => { event.preventDefault(); submitMapping(); });
 byId('mapping-cancel').addEventListener('click', () => { if (mapping && !mapping.uploading) send('mappingCancel', { key: mapping.key }); });

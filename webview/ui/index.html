@@ -149,6 +149,32 @@
           <button type="button" data-peek-count="9">9 格</button>
         </div>
       </section>
+      <section class="settings-section" aria-labelledby="settings-random-title">
+        <h3 id="settings-random-title">定时随机换肤</h3>
+        <label class="settings-toggle"><input type="checkbox" id="random-enabled"> 启用定时随机换肤</label>
+        <div class="settings-row">
+          <label for="random-minutes">切换间隔</label>
+          <input type="number" id="random-minutes" min="1" max="1440" step="1" value="60" required>
+          <span>分钟</span>
+          <button type="button" class="button" id="random-now">立即随机换肤</button>
+        </div>
+        <p class="settings-caption" id="rotation-status"></p>
+      </section>
+      <section class="settings-section" aria-labelledby="settings-startup-title">
+        <h3 id="settings-startup-title">启动与托盘</h3>
+        <label class="settings-toggle"><input type="checkbox" id="launch-at-login"> Windows 登录后启动到托盘</label>
+        <p class="settings-caption">关闭窗口后继续在托盘运行。</p>
+      </section>
+      <section class="settings-section" aria-labelledby="settings-update-title">
+        <h3 id="settings-update-title">软件更新</h3>
+        <label class="settings-toggle"><input type="checkbox" id="auto-update" checked> 自动检查并下载更新</label>
+        <p class="settings-caption" id="update-status" role="status" aria-live="polite"></p>
+        <progress id="update-download-progress" max="100" value="0" aria-label="更新下载进度" hidden></progress>
+        <div class="settings-row">
+          <button type="button" class="button" id="check-updates">检查更新</button>
+          <button type="button" class="button primary" id="restart-update" hidden>重启并更新</button>
+        </div>
+      </section>
       <div class="dialog-actions"><button class="button" value="close">完成</button></div>
     </form>
   </dialog>

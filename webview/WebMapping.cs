@@ -34,7 +34,7 @@ internal sealed partial class WebWindow
     }
 
     private MappingSession editSession, importSession;
-    private bool dirtySize, closeApproved;
+    private bool dirtySize;
 
     private void OpenMapping(StoredTheme theme, string role)
     {

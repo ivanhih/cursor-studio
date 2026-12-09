@@ -173,6 +173,13 @@ dialog p { margin: 10px 0 19px; color: var(--muted); }
 .settings-section h3 { font-size: 15px; margin: 0; }
 .settings-section p { margin: 5px 0 10px; }
 .settings-section .peek-options { margin: 0; }
+#settings-dialog { width: min(500px, calc(100% - 36px)); max-height: calc(100% - 32px); overflow: auto; }
+.settings-toggle, .settings-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.settings-toggle input { accent-color: var(--blue); }
+.settings-row .button { min-height: 34px; }
+.settings-row input[type='number'] { width: 76px; min-height: 34px; padding: 4px 7px; color: var(--ink); border: 1px solid var(--line); border-radius: 7px; }
+.settings-section .settings-caption { font-size: 12px; margin: 8px 0 0; }
+#update-download-progress { width: 100%; margin-top: 6px; accent-color: var(--blue); }
 .import-picker { width: min(720px, 91vw); background: linear-gradient(155deg, #f6f5ff, #fff 76%); }
 .import-picker > p { margin-bottom: 13px; }
 .picker-location { display: grid; grid-template-columns: minmax(80px, 122px) minmax(0, 1fr); gap: 9px; }

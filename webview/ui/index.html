@@ -7,7 +7,8 @@
   <title>Cursor Studio</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="startup.css">
-  <script src="app.js" defer></script>
+  <script src="i18n.js" defer></script>
+  <script src="app.js" defer blocking="render"></script>
 </head>
 <body>
   <div class="startup-overlay" id="startup-overlay" aria-hidden="true">
@@ -16,36 +17,90 @@
     <div class="startup-dots"><span></span><span></span><span></span></div>
   </div>
   <main class="workspace" id="workspace" inert>
-    <div class="page-actions system-actions" id="system-actions">
-        <span class="sys-pill"><span class="sys-dot" aria-hidden="true"></span><span id="global-state">正在读取 Windows 方案</span></span>
-        <details id="system-menu" class="system-menu">
-          <summary aria-label="系统操作">⋯</summary>
-          <div class="menu-items">
-            <button type="button" data-system="Undo">撤销上次应用</button>
-            <button type="button" data-system="Reset">恢复 Windows 默认</button>
-            <button type="button" data-system="Recover">恢复中断操作</button>
-            <button type="button" id="trash">皮肤回收站</button>
+    <nav class="top-nav" id="top-nav" aria-label="主导航">
+      <div class="top-nav-inner">
+        <div class="top-nav-brand">
+          <img src="mascot.png" alt="" width="24" height="24">
+          <span>Cursor Studio</span>
+        </div>
+        <div class="top-nav-links">
+          <button type="button" class="top-nav-link" id="nav-home" data-nav="home" aria-current="page" data-i18n="nav.skins">我的皮肤</button>
+          <button type="button" class="top-nav-link" id="nav-store" data-nav="store" data-i18n="nav.store">指针商店</button>
+          <button type="button" class="top-nav-link" id="nav-mix" data-nav="mix" data-i18n="nav.mix">混搭皮肤</button>
+          <button type="button" class="top-nav-link" id="nav-apps" data-nav="apps" data-i18n="nav.apps">应用联动</button>
+          <button type="button" class="top-nav-link" id="nav-settings" data-nav="settings">
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"/><path d="M9.6 3.5h4.8l.5 2.3 1.4.8 2.2-.7 2.4 4.2-1.7 1.6v1.6l1.7 1.6-2.4 4.2-2.2-.7-1.4.8-.5 2.3H9.6l-.5-2.3-1.4-.8-2.2.7-2.4-4.2 1.7-1.6v-1.6l-1.7-1.6 2.4-4.2 2.2.7 1.4-.8z"/>
+            </svg>
+            <span data-i18n="nav.settings">设置</span>
+          </button>
+        </div>
+        <div class="top-nav-right" id="top-nav-right">
+          <div class="page-actions system-actions" id="system-actions">
+            <button type="button" id="windows-scheme" class="sys-pill" aria-haspopup="dialog" disabled>
+              <span class="sys-dot" aria-hidden="true"></span><span id="global-state">正在读取 Windows 方案</span>
+            </button>
+            <details id="system-menu" class="system-menu">
+              <summary aria-label="系统操作">⋯</summary>
+              <div class="menu-items">
+                <button type="button" data-system="Undo">撤销上次应用</button>
+                <button type="button" data-system="Reset">恢复 Windows 默认</button>
+                <button type="button" data-system="Recover">恢复中断操作</button>
+                <button type="button" id="trash">皮肤回收站</button>
+              </div>
+            </details>
           </div>
-        </details>
-    </div>
+        </div>
+      </div>
+    </nav>
 
     <div class="notice" id="notice" role="status" aria-live="polite" hidden><span id="notice-message"></span><button type="button" class="text-button" id="cancel" hidden>取消导入</button><button type="button" class="text-button" id="result-undo" hidden>撤销</button></div>
 
+    <div class="trial-banner" id="trial-banner" role="status" aria-live="polite" hidden>
+      <div class="trial-banner-info">
+        <strong id="trial-banner-text">正在试用皮肤</strong>
+        <progress id="trial-progress" class="trial-progress" max="15" value="15"></progress>
+      </div>
+      <div class="page-actions">
+        <button type="button" class="button" id="trial-revert">立即恢复</button>
+        <button type="button" class="button primary" id="trial-keep">保留此皮肤</button>
+      </div>
+    </div>
+
+    <!-- Legacy command targets. All visible navigation lives in #top-nav. -->
+    <div hidden>
+      <button type="button" id="settings" data-i18n="nav.settings" hidden>设置</button>
+      <button type="button" class="button" id="open-mix" data-i18n="nav.mix" hidden>混搭皮肤</button>
+      <button type="button" class="button" id="open-app-rules" data-i18n="nav.apps" hidden>应用联动</button>
+      <button type="button" class="button" id="open-store" hidden><span data-i18n="nav.store">指针商店</span> <span aria-hidden="true">→</span></button>
+    </div>
+
     <section class="content home" id="home-page" aria-labelledby="home-title">
       <div class="title-row home-title">
-        <div><h1 id="home-title" tabindex="-1">我的皮肤</h1><p>选择一套皮肤，预览每种指针效果。</p></div>
+        <div><h1 id="home-title" tabindex="-1" data-i18n="home.title">我的皮肤</h1><p data-i18n="home.subtitle">打开皮肤预览，或直接应用到 Windows。</p></div>
+      </div>
+      <section class="history-strip" id="history-strip" aria-label="最近使用的皮肤" hidden>
+        <span class="history-label" data-i18n="home.historyTitle">最近使用</span>
+        <div class="history-items" id="history-items"></div>
+        <button type="button" class="text-button" id="history-clear" data-i18n="home.historyClear">清空记录</button>
+      </section>
+      <div class="home-toolbar">
+        <label class="search"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="search" type="search" aria-label="搜索名称或标签" data-i18n-placeholder="home.searchPlaceholder" placeholder="搜索名称或标签" autocomplete="off"></label>
         <div class="page-actions" id="home-actions">
-          <button type="button" class="button icon-button" id="settings" aria-label="设置" title="设置">
-            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="3"/><path d="M9.6 3.5h4.8l.5 2.3 1.4.8 2.2-.7 2.4 4.2-1.7 1.6v1.6l1.7 1.6-2.4 4.2-2.2-.7-1.4.8-.5 2.3H9.6l-.5-2.3-1.4-.8-2.2.7-2.4-4.2 1.7-1.6v-1.6l-1.7-1.6 2.4-4.2 2.2.7 1.4-.8z"/>
-            </svg>
-          </button>
-          <button id="import" type="button" class="button primary"><span aria-hidden="true">＋</span> 导入皮肤</button>
+          <button type="button" class="button" id="example" data-i18n="home.example">添加示例</button>
+          <button id="import" type="button" class="button primary"><span aria-hidden="true">＋</span> <span data-i18n="home.import">导入皮肤</span></button>
         </div>
       </div>
-      <div class="home-toolbar">
-        <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" aria-label="搜索皮肤" placeholder="搜索皮肤" autocomplete="off"></label>
-        <button type="button" class="button" id="example">添加示例</button>
+      <div class="library-filters" id="library-filters" hidden>
+        <button type="button" class="button" id="favorite-filter" aria-pressed="false" data-i18n="home.favoriteFilter">★ 只看收藏</button>
+        <select id="category-filter" aria-label="按分类筛选"></select>
+        <div class="filters card-size-control" role="group" aria-label="卡片大小">
+          <button type="button" data-card-size="compact" aria-pressed="false" data-i18n="home.cardCompact">紧凑</button>
+          <button type="button" data-card-size="medium" aria-pressed="true" data-i18n="home.cardMedium">标准</button>
+          <button type="button" data-card-size="large" aria-pressed="false" data-i18n="home.cardLarge">大图</button>
+        </div>
+        <span id="library-count" role="status"></span>
+        <button type="button" class="button" id="clear-library-filter" hidden data-i18n="home.clearFilter">清空筛选</button>
       </div>
       <div class="theme-list" id="themes" aria-label="已保存皮肤"></div>
       <div id="home-empty" class="empty">
@@ -54,14 +109,106 @@
       </div>
     </section>
 
+    <section class="content store" id="store-page" aria-labelledby="store-title" hidden>
+      <button type="button" id="store-back" class="button back"><span aria-hidden="true">←</span> 返回皮肤库</button>
+      <div class="title-row">
+        <div>
+          <h1 id="store-title" tabindex="-1">指针商店</h1>
+          <p id="store-catalog-meta">发现来自 GitHub 的免费 Windows 指针皮肤。</p>
+        </div>
+        <div class="page-actions store-header-actions">
+          <div class="page-actions store-tools">
+            <button type="button" class="button" id="store-refresh">刷新目录</button>
+            <button type="button" class="button" id="store-check-updates">检查更新</button>
+            <button type="button" class="button" id="store-downloads-toggle" aria-expanded="false">下载管理 <span id="store-downloads-badge" class="store-count-badge" hidden>0</span></button>
+          </div>
+          <div class="page-actions store-transfer">
+            <button type="button" class="button" id="store-submit-open">投稿皮肤</button>
+            <button type="button" class="button primary" id="store-import">导入皮肤</button>
+          </div>
+        </div>
+      </div>
+      <div class="store-update-banner" id="store-update-banner" hidden>
+        <span id="store-update-banner-text"></span>
+        <button type="button" class="button" id="store-filter-updates">查看可更新皮肤</button>
+      </div>
+      <section class="store-downloads-panel" id="store-downloads-panel" aria-label="下载管理" hidden>
+        <div class="store-downloads-header">
+          <h2>下载管理</h2>
+          <button type="button" class="text-button" id="store-downloads-clear">清空已完成</button>
+        </div>
+        <div class="store-downloads-list" id="store-downloads-list"></div>
+      </section>
+      <div class="home-toolbar store-toolbar">
+        <label class="search"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="store-search" type="search" aria-label="搜索商店" placeholder="搜索名称、作者、分类、风格" autocomplete="off" maxlength="120"></label>
+        <button type="button" class="button" id="store-search-github">在 GitHub 搜索更多 <span aria-hidden="true">↗</span></button>
+      </div>
+      <div class="library-filters store-filters" id="store-filters">
+        <button type="button" class="button" id="store-wishlist-filter" aria-pressed="false">♡ 愿望清单</button>
+        <select id="store-category-filter" aria-label="按分类筛选商店"></select>
+        <select id="store-state-filter" aria-label="按状态筛选商店">
+          <option value="all">全部状态</option>
+          <option value="installed">已下载</option>
+          <option value="updates">有更新</option>
+          <option value="not-installed">未下载</option>
+        </select>
+        <button type="button" class="button" id="store-clear-filter" hidden>清空筛选</button>
+      </div>
+      <p class="store-status" id="store-status" role="status"></p>
+      <div class="store-list" id="store-list" aria-label="免费指针项目"></div>
+    </section>
+
+    <section class="content store-detail" id="store-detail-page" aria-labelledby="store-detail-name" hidden>
+      <button type="button" id="store-detail-back" class="button back"><span aria-hidden="true">←</span> 返回商店</button>
+      <div class="title-row">
+        <div>
+          <div class="title-line">
+            <h1 id="store-detail-name" tabindex="-1">皮肤详情</h1>
+            <span id="store-detail-badge" class="theme-badge" hidden></span>
+          </div>
+          <p id="store-detail-meta" class="store-detail-meta"></p>
+        </div>
+        <div class="page-actions store-detail-actions">
+          <button type="button" class="button" id="store-detail-wishlist" aria-pressed="false">♡ 愿望清单</button>
+          <button type="button" class="button" id="store-detail-check-update">检查更新</button>
+          <button type="button" class="button" id="store-detail-source">发布页 ↗</button>
+          <button type="button" class="button primary" id="store-detail-primary">下载到皮肤库</button>
+        </div>
+      </div>
+      <div class="store-detail-overview">
+        <p id="store-detail-summary" class="store-summary"></p>
+        <div id="store-detail-categories" class="theme-tags"></div>
+        <div id="store-detail-download-box" class="store-detail-download-box" hidden>
+          <progress id="store-detail-progress" class="store-download-progress" max="100" value="0"></progress>
+          <div class="store-detail-download-row">
+            <span id="store-detail-download-status" class="store-download-status" role="status"></span>
+            <div class="page-actions">
+              <button type="button" class="button" id="store-detail-cancel" hidden>取消下载</button>
+              <button type="button" class="button" id="store-detail-retry" hidden>重试下载</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="toolbar">
+        <h2 class="store-detail-section-title">全部 15 个指针角色</h2>
+        <div class="backgrounds" role="group" aria-label="详情卡片背景">
+          <button type="button" data-store-bg="light" aria-label="浅色背景" title="浅色背景" aria-pressed="true"><span class="swatch light"></span></button>
+          <button type="button" data-store-bg="dark" aria-label="深色背景" title="深色背景" aria-pressed="false"><span class="swatch dark"></span></button>
+          <button type="button" data-store-bg="board" aria-label="棋盘格背景" title="棋盘格背景" aria-pressed="false"><span class="swatch board"></span></button>
+        </div>
+      </div>
+      <div id="store-detail-roles" class="role-grid store-role-grid" data-background="light" aria-label="商店皮肤全部角色预览"></div>
+    </section>
+
     <section class="content detail" id="detail-page" aria-label="光标角色" hidden>
       <button type="button" id="back" class="button back"><span aria-hidden="true">←</span> 返回皮肤库</button>
       <div class="title-row">
         <div><div class="title-line"><h1 id="theme-name" tabindex="-1">皮肤预览</h1><span id="theme-state" class="theme-badge" hidden></span></div><p id="coverage"></p></div>
-        <div class="page-actions detail-actions" id="detail-actions"><button type="button" class="button" id="edit-mapping">编辑映射</button><button type="button" class="button primary" id="apply" disabled>应用到 Windows <span aria-hidden="true">↗</span></button></div>
+        <div class="page-actions detail-actions" id="detail-actions"><button type="button" class="button" id="trial-apply" disabled>试用 15 秒</button><button type="button" class="button" id="edit-mapping">编辑映射</button><button type="button" class="button primary" id="apply" disabled>应用到 Windows <span aria-hidden="true">↗</span></button></div>
       </div>
       <div class="preferences" aria-label="预览设置">
         <label class="size-control"><span>指针大小 <output id="size-value" for="size">1</output></span><input type="range" min="1" max="15" value="1" id="size"><small id="window-size">正在读取 Windows 大小</small></label>
+        <label class="animate-control" title="取消勾选可为这套皮肤固定大小，应用后记住"><input type="checkbox" id="follow-size" checked><span>跟随 Windows</span></label>
         <label class="animate-control"><input id="auto-animate" type="checkbox"><span>卡片动画预览</span></label>
       </div>
       <div class="toolbar" id="toolbar">
@@ -79,6 +226,24 @@
       <div id="role-grid" class="role-grid" data-background="light" aria-label="角色卡片"></div>
       <p id="detail-loading" class="detail-loading" role="status" hidden>正在读取指针角色…</p>
       <div id="empty" class="empty" hidden><h2>没有符合条件的角色</h2></div>
+    </section>
+
+    <section class="content mix-studio" id="mix-page" aria-labelledby="mix-title" hidden>
+      <button type="button" id="mix-back" class="button back"><span aria-hidden="true">←</span> 返回皮肤库</button>
+      <div class="title-row">
+        <div>
+          <h1 id="mix-title" tabindex="-1">自定义混搭皮肤</h1>
+          <p>从不同皮肤中挑选喜欢的角色组合成独立新皮肤，未选的角色保持 Windows 默认。</p>
+        </div>
+        <button type="button" class="button primary" id="mix-save">保存为新皮肤</button>
+      </div>
+      <div class="mix-toolbar">
+        <label class="mix-field"><span>新皮肤名称</span><input id="mix-name" maxlength="100" autocomplete="off" placeholder="例如  芙宁娜 × 纳西妲 混搭"></label>
+        <label class="mix-field"><span>快速套用底板</span><select id="mix-base-theme" aria-label="选择底板皮肤"></select></label>
+        <button type="button" class="button" id="mix-clear-all">全部设为默认</button>
+      </div>
+      <p id="mix-message" class="store-status" role="status"></p>
+      <div id="mix-role-grid" class="role-grid mix-role-grid" aria-label="混搭角色选择"></div>
     </section>
   </main>
 
@@ -136,46 +301,143 @@
       </div>
     </div>
   </dialog>
+  <dialog id="tags-dialog" aria-labelledby="tags-title">
+    <form id="tags-form">
+      <h2 id="tags-title">编辑标签</h2>
+      <p id="tags-theme"></p>
+      <div class="tag-presets" id="tag-presets"></div>
+      <label class="dialog-field">用逗号或顿号分隔，最多 8 个，每个最多 16 个字符
+        <input id="tag-input" autocomplete="off" placeholder="例如  像素、浅色、工作">
+      </label>
+      <p id="tag-error" class="preference-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" class="button" id="tags-cancel">取消</button>
+        <button type="submit" class="button primary" id="tags-save">保存标签</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="settings-dialog" aria-labelledby="settings-title">
     <form method="dialog">
-      <h2 id="settings-title">设置</h2>
-      <section class="settings-section" aria-labelledby="settings-peek-title">
-        <h3 id="settings-peek-title">悬停预览</h3>
-        <p>鼠标移到皮肤卡片上时显示的格数</p>
-        <div class="filters peek-options" role="group" aria-label="悬停预览格数">
-          <button type="button" data-peek-count="1">1 格</button>
-          <button type="button" data-peek-count="3">3 格</button>
-          <button type="button" data-peek-count="6">6 格</button>
-          <button type="button" data-peek-count="9">9 格</button>
-        </div>
-      </section>
-      <section class="settings-section" aria-labelledby="settings-random-title">
-        <h3 id="settings-random-title">定时随机换肤</h3>
-        <label class="settings-toggle"><input type="checkbox" id="random-enabled"> 启用定时随机换肤</label>
-        <div class="settings-row">
-          <label for="random-minutes">切换间隔</label>
-          <input type="number" id="random-minutes" min="1" max="1440" step="1" value="60" required>
-          <span>分钟</span>
-          <button type="button" class="button" id="random-now">立即随机换肤</button>
-        </div>
-        <p class="settings-caption" id="rotation-status"></p>
-      </section>
-      <section class="settings-section" aria-labelledby="settings-startup-title">
-        <h3 id="settings-startup-title">启动与托盘</h3>
-        <label class="settings-toggle"><input type="checkbox" id="launch-at-login"> Windows 登录后启动到托盘</label>
-        <p class="settings-caption">关闭窗口后继续在托盘运行。</p>
-      </section>
-      <section class="settings-section" aria-labelledby="settings-update-title">
-        <h3 id="settings-update-title">软件更新</h3>
-        <label class="settings-toggle"><input type="checkbox" id="auto-update" checked> 自动检查并下载更新</label>
-        <p class="settings-caption" id="update-status" role="status" aria-live="polite"></p>
-        <progress id="update-download-progress" max="100" value="0" aria-label="更新下载进度" hidden></progress>
-        <div class="settings-row">
-          <button type="button" class="button" id="check-updates">检查更新</button>
-          <button type="button" class="button primary" id="restart-update" hidden>重启并更新</button>
-        </div>
-      </section>
-      <div class="dialog-actions"><button class="button" value="close">完成</button></div>
+      <h2 id="settings-title" data-i18n="settings.title">设置</h2>
+      <div class="settings-body">
+        <section class="settings-section" aria-labelledby="settings-appearance-title">
+          <h3 id="settings-appearance-title" data-i18n="settings.appearance">外观与个性化</h3>
+          <div class="settings-row">
+            <label for="theme-mode" data-i18n="settings.themeMode">颜色模式</label>
+            <select id="theme-mode">
+              <option value="system" data-i18n="settings.themeSystem">跟随系统</option>
+              <option value="light" data-i18n="settings.themeLight">浅色模式</option>
+              <option value="dark" data-i18n="settings.themeDark">深色模式</option>
+            </select>
+          </div>
+          <div class="settings-row">
+            <label for="ui-language" data-i18n="settings.language">界面语言</label>
+            <select id="ui-language">
+              <option value="zh-CN">简体中文</option>
+              <option value="zh-TW">繁體中文</option>
+              <option value="en">English</option>
+              <option value="ja">日本語</option>
+            </select>
+          </div>
+          <div class="settings-row">
+            <label for="bg-preset" data-i18n="settings.background">背景主题</label>
+            <select id="bg-preset">
+              <option value="default" data-i18n="settings.bgDefault">默认晴空</option>
+              <option value="mint" data-i18n="settings.bgMint">薄荷微风</option>
+              <option value="twilight" data-i18n="settings.bgTwilight">暮色微光</option>
+              <option value="midnight" data-i18n="settings.bgMidnight">午夜深蓝</option>
+              <option value="sunset" data-i18n="settings.bgSunset">落日余晖</option>
+              <option value="custom">自定义渐变</option>
+            </select>
+          </div>
+          <div class="settings-row" id="bg-custom-row" hidden>
+            <label>起始色 <input type="color" id="bg-start" value="#e1e5fd"></label>
+            <label>结束色 <input type="color" id="bg-end" value="#f4f6fc"></label>
+          </div>
+          <div class="settings-row">
+            <button type="button" class="button" id="open-changelog">查看更新日志 (v1.0.0)</button>
+          </div>
+        </section>
+        <section class="settings-section" aria-labelledby="settings-peek-title">
+          <h3 id="settings-peek-title">悬停预览</h3>
+          <p>鼠标移到皮肤卡片上时显示的格数</p>
+          <div class="filters peek-options" role="group" aria-label="悬停预览格数">
+            <button type="button" data-peek-count="1">1 格</button>
+            <button type="button" data-peek-count="3">3 格</button>
+            <button type="button" data-peek-count="6">6 格</button>
+            <button type="button" data-peek-count="9">9 格</button>
+          </div>
+        </section>
+        <section class="settings-section" aria-labelledby="settings-random-title">
+          <h3 id="settings-random-title">定时随机换肤</h3>
+          <label class="settings-toggle"><input type="checkbox" id="random-enabled"> 启用定时随机换肤</label>
+          <div class="settings-row">
+            <label for="random-minutes">切换间隔</label>
+            <input type="number" id="random-minutes" min="1" max="1440" step="1" value="60" required>
+            <span>分钟</span>
+            <button type="button" class="button" id="random-now">立即随机换肤</button>
+          </div>
+          <label class="settings-row">随机范围
+            <select id="pool-mode"><option value="all">全部可用皮肤</option><option value="selected">仅选中皮肤</option></select>
+          </label>
+          <div id="pool-list" aria-label="选择随机换肤池" role="group" hidden></div>
+          <p class="settings-caption" id="pool-summary" role="status"></p>
+          <p class="settings-caption" id="rotation-status"></p>
+          <p class="preference-error" id="pool-error" role="alert"></p>
+        </section>
+        <section class="settings-section" aria-labelledby="settings-shortcut-title">
+          <h3 id="settings-shortcut-title">全局快捷键</h3>
+          <label class="settings-toggle"><input type="checkbox" id="shortcuts-enabled"> 允许在其他应用中切换皮肤</label>
+          <div class="shortcut-list">
+            <span>上一套</span><kbd>Ctrl + Alt + ←</kbd>
+            <span>下一套</span><kbd>Ctrl + Alt + →</kbd>
+            <span>恢复 Windows 默认</span><kbd>Ctrl + Alt + Home</kbd>
+          </div>
+          <p class="settings-caption" id="shortcut-status" role="status"></p>
+        </section>
+        <section class="settings-section" aria-labelledby="settings-discovery-title">
+          <h3 id="settings-discovery-title">导入现有指针</h3>
+          <div class="settings-row">
+            <button type="button" class="button" id="scan-windows-schemes">扫描现有自定义指针方案</button>
+          </div>
+          <p class="settings-caption" id="windows-scan-status" role="status" aria-live="polite"></p>
+        </section>
+        <section class="settings-section" aria-labelledby="settings-startup-title">
+          <h3 id="settings-startup-title">启动与托盘</h3>
+          <label class="settings-toggle"><input type="checkbox" id="launch-at-login"> Windows 登录后启动到托盘</label>
+          <p class="settings-caption">关闭窗口后继续在托盘运行。</p>
+        </section>
+        <section class="settings-section" aria-labelledby="settings-update-title">
+          <h3 id="settings-update-title">软件更新</h3>
+          <label class="settings-toggle"><input type="checkbox" id="auto-update" checked> 自动检查并下载更新</label>
+          <p class="settings-caption" id="update-status" role="status" aria-live="polite"></p>
+          <progress id="update-download-progress" max="100" value="0" aria-label="更新下载进度" hidden></progress>
+          <div class="settings-row">
+            <button type="button" class="button" id="check-updates">检查更新</button>
+            <button type="button" class="button primary" id="restart-update" hidden>重启并更新</button>
+          </div>
+        </section>
+      </div>
+      <div class="dialog-actions"><button class="button primary" value="close">完成</button></div>
+    </form>
+  </dialog>
+  <dialog id="windows-scheme-dialog" class="windows-scheme-dialog" aria-labelledby="windows-scheme-title">
+    <form method="dialog">
+      <h2 id="windows-scheme-title"></h2>
+      <p id="windows-scheme-caption"></p>
+      <div class="role-grid windows-scheme-grid" id="windows-scheme-grid" aria-label="Windows 当前指针角色"></div>
+      <div class="dialog-actions"><button class="button" value="close" autofocus>关闭</button></div>
+    </form>
+  </dialog>
+  <dialog id="windows-import-dialog" aria-labelledby="windows-import-title">
+    <form method="dialog">
+      <h2 id="windows-import-title">导入现有指针方案</h2>
+      <p id="windows-import-description"></p>
+      <div id="windows-import-list" class="windows-import-list" role="group" aria-label="选择要导入的方案"></div>
+      <div class="dialog-actions">
+        <button class="button" value="cancel" autofocus>稍后</button>
+        <button class="button primary" id="windows-import-submit" value="import">导入所选</button>
+      </div>
     </form>
   </dialog>
   <dialog id="role-reset-dialog" role="alertdialog" aria-labelledby="role-reset-title" aria-describedby="role-reset-description">
@@ -183,6 +445,74 @@
       <h2 id="role-reset-title"></h2>
       <p id="role-reset-description">将这个角色还原为皮肤最初的映射。点击「应用到 Windows」后生效。</p>
       <div class="dialog-actions"><button class="button" value="cancel" autofocus>取消</button><button class="button primary" value="restore">确认恢复</button></div>
+    </form>
+  </dialog>
+  <dialog id="cover-dialog" aria-labelledby="cover-title">
+    <form id="cover-form">
+      <h2 id="cover-title" data-i18n="home.customCover">自定义封面指针</h2>
+      <p id="cover-theme-name"></p>
+      <label class="dialog-field">选择作为卡片封面的角色
+        <select id="cover-role-select"></select>
+      </label>
+      <div class="dialog-actions">
+        <button type="button" class="button" id="cover-cancel">取消</button>
+        <button type="submit" class="button primary" id="cover-save">保存封面</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="changelog-dialog" class="changelog-dialog" aria-labelledby="changelog-title">
+    <form method="dialog">
+      <h2 id="changelog-title">更新日志</h2>
+      <div id="changelog-list" class="changelog-list"></div>
+      <div class="dialog-actions"><button class="button primary" value="close" autofocus>关闭</button></div>
+    </form>
+  </dialog>
+  <dialog id="app-rules-dialog" class="app-rules-dialog" aria-labelledby="app-rules-title">
+    <form id="app-rule-form">
+      <h2 id="app-rules-title">根据应用程序自动换肤</h2>
+      <p class="settings-caption">切换到指定前台程序时自动切换指针皮肤；部分游戏有独立的鼠标渲染机制，游戏内显示效果需单独验证。</p>
+      <div class="app-rules-toggles">
+        <label class="settings-toggle"><input type="checkbox" id="app-rules-enabled"> 启用应用程序自动换肤</label>
+        <label class="settings-toggle"><input type="checkbox" id="app-rules-restore" checked> 返回桌面或未匹配程序时恢复原皮肤</label>
+      </div>
+      <p id="app-rules-live" class="settings-caption" role="status"></p>
+      <div class="app-rule-adder">
+        <div class="settings-row">
+          <select id="app-rule-running" aria-label="从正在运行的程序选择"><option value="">从运行中的程序快速选择…</option></select>
+          <button type="button" class="button" id="app-rule-refresh-apps">刷新程序</button>
+        </div>
+        <div class="tag-presets" id="app-rule-presets"></div>
+        <div class="app-rule-inputs">
+          <label class="dialog-field">程序进程名（.exe）<input id="app-rule-exe" maxlength="120" required autocomplete="off" placeholder="例如  Code.exe"></label>
+          <label class="dialog-field">备注名称（可选）<input id="app-rule-label" maxlength="60" autocomplete="off" placeholder="例如  VS Code、原神"></label>
+          <label class="dialog-field">自动切换皮肤<select id="app-rule-theme" required></select></label>
+        </div>
+        <p id="app-rule-error" class="preference-error" role="alert"></p>
+        <div class="settings-row">
+          <button type="submit" class="button primary" id="app-rule-add">添加 / 更新规则</button>
+        </div>
+      </div>
+      <div id="app-rules-list" class="app-rules-list" aria-label="已配置的应用程序联动规则"></div>
+      <div class="dialog-actions">
+        <button type="button" class="button" id="app-rules-close">完成</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="store-submit-dialog" aria-labelledby="store-submit-title">
+    <form id="store-submit-form">
+      <h2 id="store-submit-title">社区投稿皮肤</h2>
+      <p>提交公开的 GitHub Windows 指针皮肤仓库，审核通过后会加入在线商店目录。</p>
+      <label class="dialog-field">皮肤名称<input id="submit-name" maxlength="100" required autocomplete="off" placeholder="例如  星穹铁道 · 银狼"></label>
+      <label class="dialog-field">GitHub 仓库（owner/repo）<input id="submit-repo" maxlength="140" required autocomplete="off" placeholder="例如  username/my-cursor-theme"></label>
+      <label class="dialog-field">授权协议<input id="submit-license" maxlength="80" required autocomplete="off" placeholder="例如  MIT、GPL-3.0、CC BY-NC 4.0"></label>
+      <label class="dialog-field">分类标签（逗号或顿号分隔）<input id="submit-categories" maxlength="120" autocomplete="off" placeholder="例如  游戏、二次元、动态"></label>
+      <label class="dialog-field">简介<input id="submit-summary" maxlength="300" required autocomplete="off" placeholder="简短介绍这套指针的风格和亮点"></label>
+      <p id="store-submit-error" class="preference-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" class="button" id="store-submit-cancel">取消</button>
+        <button type="button" class="button" id="store-submit-copy">复制目录 JSON</button>
+        <button type="submit" class="button primary" id="store-submit-go">在 GitHub 提交 ↗</button>
+      </div>
     </form>
   </dialog>
   <dialog id="leave-dialog" aria-labelledby="leave-title"><form method="dialog"><h2 id="leave-title">应用改动后离开？</h2><p>角色映射或指针大小有改动。点击「应用并离开」会保存改动并更新 Windows。</p><div class="dialog-actions leave-actions"><button class="button" value="cancel" autofocus>继续编辑</button><button class="button" value="discard">放弃修改</button><button class="button primary" value="apply">应用并离开</button></div></form></dialog>

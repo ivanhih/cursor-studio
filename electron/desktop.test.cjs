@@ -70,6 +70,23 @@ test('both distribution modes stage their own verified update once per version',
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
+test('existing preferences opt out of shortcuts and keep the entire pool until explicitly configured', async () => {
+  const directory = await testDirectory('cursor-upgrade-');
+  try {
+    const file = path.join(directory, 'settings.json');
+    savePreferences(file, { randomEnabled: true, randomMinutes: 17, windowsScanSeen: true });
+    const previous = loadPreferences(file);
+    assert.equal(previous.selectedPool, false);
+    assert.equal(previous.shortcutsEnabled, false);
+    const chosen = normalizePreferences({ selectedPool: true, shortcutsEnabled: true }, previous);
+    savePreferences(file, chosen);
+    assert.deepEqual(loadPreferences(file), { ...previous, selectedPool: true, shortcutsEnabled: true });
+    assert.equal(chosen.randomMinutes, 17);
+    assert.equal(chosen.windowsScanSeen, true);
+    assert.deepEqual(normalizePreferences({ selectedPool: 0, shortcutsEnabled: 'false' }, chosen), chosen);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
 test('preferences persist and blocked rotation retries after 30 seconds', async () => {
   const directory = await testDirectory('cursor-settings-');
   try {

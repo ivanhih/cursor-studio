@@ -136,6 +136,20 @@ function Read-DesktopTargetScheme {
     [pscustomobject]$plan
 }
 
+function Get-ExternalCursorAssets($Snapshot) {
+    $assets = [ordered]@{}
+    foreach ($role in $roles) {
+        $value = $Snapshot.$role
+        if ($value.Kind -in @('String', 'ExpandString') -and $value.Data -is [string]) {
+            $path = [Environment]::ExpandEnvironmentVariables($value.Data.Trim().Trim('"'))
+            if ($path -match '^[a-zA-Z]:[\\/]' -and [IO.Path]::GetExtension($path) -in @('.cur', '.ani')) {
+                $assets[$role] = $path
+            }
+        }
+    }
+    $assets
+}
+
 function Get-DesktopStatus {
     $current = Read-WindowsScheme
     $size = Get-DesktopPointerSize $current
@@ -161,7 +175,10 @@ function Get-DesktopStatus {
             if ($legacyMatch -or @(Get-CursorDifferences $expected $current $fields).Count -eq 0) {
                 $theme = Read-CursorJson $manifest
                 $family = if ($null -ne $theme.PSObject.Properties['FamilyId'] -and $theme.FamilyId) { $theme.FamilyId } else { $ids[0] }
-                return [pscustomobject]@{ Kind = 'Applied'; ThemeId = $ids[0]; FamilyId = $family; Name = $theme.Name; PointerSize = $size }
+                return [pscustomobject]@{
+                    Kind = 'Applied'; ThemeId = $ids[0]; FamilyId = $family; Name = $theme.Name
+                    PointerSize = $size; Assets = Get-ExternalCursorAssets $current
+                }
             }
         } catch { }
     }
@@ -170,7 +187,8 @@ function Get-DesktopStatus {
         return [pscustomobject]@{ Kind = 'Default'; ThemeId = ''; FamilyId = ''; Name = ''; PointerSize = $size }
     }
     $label = if ($ids.Count -gt 0 -or ($validJournal -and $null -ne $desktopState.Undo)) { 'Changed' } else { 'External' }
-    [pscustomobject]@{ Kind = $label; ThemeId = ''; FamilyId = ''; Name = ''; PointerSize = $size }
+    $name = if ($current.SchemeName.Data -is [string]) { $current.SchemeName.Data.Trim() } else { '' }
+    [pscustomobject]@{ Kind = $label; ThemeId = ''; FamilyId = ''; Name = $name; PointerSize = $size; Assets = Get-ExternalCursorAssets $current }
 }
 
 function Assert-SchemeAssets {
@@ -225,7 +243,7 @@ function Write-WindowsCursorValue($Field, $Value, $Expected) {
 }
 
 if ($Command -eq 'DesktopStatus') {
-    try { Get-DesktopStatus | ConvertTo-Json -Compress }
+    try { Get-DesktopStatus | ConvertTo-Json -Depth 4 -Compress }
     finally { $identity.Dispose() }
     return
 }

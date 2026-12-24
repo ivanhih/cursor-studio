@@ -11,6 +11,7 @@ using System.Windows.Forms;
 internal sealed partial class WebWindow : IDisposable
 {
     private readonly DesktopLibrary library;
+    private readonly SkinPreferences skinPreferences;
     private readonly SynchronizationContext dispatcher;
     private readonly Action<string> output;
     private readonly bool canWriteWindows;
@@ -42,6 +43,7 @@ internal sealed partial class WebWindow : IDisposable
     public WebWindow(string root, string dataDirectory, SynchronizationContext dispatcher, Action<string> output)
     {
         library = new DesktopLibrary(root);
+        skinPreferences = new SkinPreferences(dataDirectory);
         this.dispatcher = dispatcher;
         this.output = output;
         canWriteWindows = String.Equals(Path.GetFullPath(root), Path.GetFullPath(DesktopLibrary.LocalRoot), StringComparison.OrdinalIgnoreCase);
@@ -85,7 +87,7 @@ internal sealed partial class WebWindow : IDisposable
         Post(new { type = selectionOnly ? "selection" : "model", selected = selected == null ? null : selected.Id, active, family, system, size,
             themes = selectionOnly ? null : themes.Select(theme => new { id = theme.Id, family = theme.FamilyId, name = theme.Name, count = theme.Roles.Count,
                 animated = theme.Roles.Values.Count(file => file != null && file.EndsWith(".ani", StringComparison.OrdinalIgnoreCase)), cover = CoverRole(theme),
-                peek = PeekSummary(theme) }).ToArray(),
+                preferences = skinPreferences.For(theme), eligible = Eligible(theme), peek = PeekSummary(theme) }).ToArray(),
             roles = selected == null ? new object[0] : CursorRole.All.Select(role =>
             {
                 string file = library.AssetPath(selected, role.Id);
@@ -98,6 +100,46 @@ internal sealed partial class WebWindow : IDisposable
                 return (object)new { id = role.Id, title = role.Label, kind = file == null ? "default" : "custom",
                     canRestore, source, animated, preview };
             }).ToArray() });
+    }
+
+    private bool Eligible(StoredTheme theme)
+    {
+        return theme.Roles.Count > 0 && theme.Roles.Keys.All(role => library.AssetPath(theme, role) != null);
+    }
+
+    private List<StoredTheme> RefreshEligible()
+    {
+        var available = themes.Where(Eligible).ToList();
+        Post(new { type = "availability", ids = available.Select(theme => theme.Id).ToArray() });
+        return available;
+    }
+
+    private void ChangeSkinPreference(Dictionary<string, object> input)
+    {
+        var theme = themes.Find(item => item.Id == Get(input, "theme"));
+        if (theme == null || busy)
+        {
+            Post(new { type = "skinPreference", theme = Get(input, "theme"), field = Get(input, "field"),
+                error = "皮肤已变更或正在处理操作，请重试。" });
+            return;
+        }
+        try
+        {
+            if (!input.TryGetValue("value", out object value)) return;
+            switch (Get(input, "field"))
+            {
+                case "favorite" when value is bool favorite: skinPreferences.Save(theme, favorite: favorite); break;
+                case "pool" when value is bool inPool: skinPreferences.Save(theme, inPool: inPool); break;
+                case "tags" when value is string tags: skinPreferences.Save(theme, tags: tags); break;
+                default: return;
+            }
+            Post(new { type = "skinPreference", theme = theme.Id, preferences = skinPreferences.For(theme), field = Get(input, "field") });
+        }
+        catch (Exception error)
+        {
+            Post(new { type = "skinPreference", theme = theme.Id, preferences = skinPreferences.For(theme),
+                field = Get(input, "field"), error = "无法保存皮肤偏好。" + error.Message });
+        }
     }
 
     private static string CoverRole(StoredTheme theme)
@@ -176,6 +218,7 @@ internal sealed partial class WebWindow : IDisposable
                     if (ready.Task.Status == TaskStatus.RanToCompletion)
                     {
                         RefreshModel();
+                        if (system != null) PublishSystemStatus();
                         Post(new { type = "launchFade", animate = SystemInformation.IsMenuAnimationEnabled });
                         break;
                     }
@@ -185,6 +228,7 @@ internal sealed partial class WebWindow : IDisposable
                     RefreshModel();
                     Post(new { type = "launchFade", animate = SystemInformation.IsMenuAnimationEnabled });
                     ready.TrySetResult(true);
+                    if (skinPreferences.ReadFailed) Notice("皮肤偏好文件无法读取，请检查 skin-preferences.json 后重启。", "error");
                     await CheckSystem();
                     break;
                 case "select":
@@ -198,6 +242,10 @@ internal sealed partial class WebWindow : IDisposable
                 case "browseImportPicker": await BrowseImportPicker(input); break;
                 case "submitImportPicker": await SubmitImportPicker(input); break;
                 case "closeImportPicker": CloseImportPicker(input); break;
+                case "scanWindowsSchemes": await ScanWindowsSchemes(); break;
+                case "importWindowsSchemes": await ImportWindowsSchemes(input); break;
+                case "importStoreSkin": await ImportStoreSkin(input); break;
+                case "dismissWindowsScan": DismissWindowsScan(Get(input, "key")); break;
                 case "drop":
                     if (!busy && importPicker == null)
                     {
@@ -237,8 +285,13 @@ internal sealed partial class WebWindow : IDisposable
                 case "focused":
                     if (ready.Task.Status == TaskStatus.RanToCompletion) await CheckSystem();
                     break;
+                case "skinPreference": ChangeSkinPreference(input); break;
+                case "refreshAvailability": RefreshEligible(); break;
                 case "randomApply":
-                    await ApplyRandom(Get(input, "manual") == "yes");
+                    await ApplyRandom(Get(input, "manual") == "yes", Get(input, "pool") == "selected");
+                    break;
+                case "shortcut":
+                    await ApplyShortcut(Get(input, "action"));
                     break;
                 case "requestClose":
                     if (busy) Post(new { type = "quitBlocked" });
@@ -291,8 +344,19 @@ internal sealed partial class WebWindow : IDisposable
                     string action = Get(input, "action");
                     object requestedSize;
                     int requestedLevel = input.TryGetValue("size", out requestedSize) && requestedSize is int ? (int)requestedSize : 0;
-                    if (!busy && requestedLevel >= 0 && requestedLevel <= 15 && (action == "Apply" || action == "Undo" || action == "Reset" || action == "Recover"))
-                        await SystemAction(action, action == "Apply" ? requestedLevel : 0);
+                    if (busy || requestedLevel < 0 || requestedLevel > 15 ||
+                        (action != "Apply" && action != "Undo" && action != "Reset" && action != "Recover")) break;
+                    StoredTheme target = null;
+                    if (action == "Apply" && input.ContainsKey("theme"))
+                    {
+                        string themeId = Get(input, "theme");
+                        target = themes.Find(item => item.Id == themeId);
+                        if (target == null) { Notice("这套皮肤已不在皮肤库中。", "error"); break; }
+                        requestedLevel = skinPreferences.For(target).Size;
+                        if (dirtySize || (editSession != null && editSession.Dirty) || importPicker != null)
+                        { Notice("请先处理当前的修改或导入，再应用皮肤。", "error"); break; }
+                    }
+                    await SystemAction(action, action == "Apply" ? requestedLevel : 0, target);
                     break;
             }
         }
@@ -322,15 +386,17 @@ internal sealed partial class WebWindow : IDisposable
         int dpi = input.TryGetValue("dpi", out rawDpi) && rawDpi is int ? Math.Max(75, Math.Min(400, (int)rawDpi)) : 100;
         int pixels = input.TryGetValue("pixels", out rawPixels) && rawPixels is int ? Math.Max(16, Math.Min(256, (int)rawPixels)) : 0;
         StoredTheme theme = themes.Find(item => item.Id == themeId);
+        string currentArtwork = CurrentWindowsArtwork(themeId, role);
         CursorArtwork.Preview asset = null;
-        if (theme != null && CursorRole.All.Any(item => item.Id == role))
+        if ((theme != null || currentArtwork != null) && CursorRole.All.Any(item => item.Id == role))
         {
             var slots = cover ? coverSlot : rasterSlots;
             await slots.WaitAsync(closed.Token);
             try
             {
-                if (selected != null && selected.Id == themeId || cover && !animate && CoverRole(theme) == role ||
-                    peek)
+                if (currentArtwork != null && windowsScheme?.Id == themeId)
+                    asset = await Task.Run(() => ReadArtwork(currentArtwork, animate, dpi, pixels));
+                else if (theme != null && (selected != null && selected.Id == themeId || cover && !animate && CoverRole(theme) == role || peek))
                 {
                     string fallback;
                     defaults.TryGetValue(role, out fallback);
@@ -360,16 +426,22 @@ internal sealed partial class WebWindow : IDisposable
                         asset = await Task.Run(() =>
                         {
                             string path = library.AssetPath(theme, role) ?? fallback;
-                            bool hit;
-                            return path == null ? null : cache.Get(path, animate, out hit, dpi, pixels);
+                            return ReadArtwork(path, animate, dpi, pixels);
                         });
                     }
                 }
             }
-            catch (Exception error) when (error is IOException || error is InvalidDataException || error is System.ComponentModel.Win32Exception || error is ArgumentException) { }
+            catch (Exception error) when (error is IOException || error is InvalidDataException || error is System.ComponentModel.Win32Exception ||
+                error is ArgumentException || error is UnauthorizedAccessException) { }
             finally { slots.Release(); }
         }
         Post(new { type = "preview", id, asset });
+    }
+
+    private CursorArtwork.Preview ReadArtwork(string path, bool animate, int dpi, int pixels)
+    {
+        bool hit;
+        return path == null ? null : cache.Get(path, animate, out hit, dpi, pixels);
     }
 
     private Task<CursorArtwork.Preview> PreviewMappingArtwork(MappingSession draft, string file, string fallback, bool animate, int dpi, int pixels)
@@ -385,8 +457,7 @@ internal sealed partial class WebWindow : IDisposable
         {
             if (bytes != null) return CursorArtwork.ReadBytes(bytes, Path.GetExtension(file), animate, pixels);
             string path = library.CatalogAsset(draft.Theme, reference) ?? fallback;
-            bool hit;
-            return path == null ? null : cache.Get(path, animate, out hit, dpi, pixels);
+            return ReadArtwork(path, animate, dpi, pixels);
         });
     }
 
@@ -475,15 +546,14 @@ internal sealed partial class WebWindow : IDisposable
         Notice(fallback ?? "已保存到皮肤库，打开皮肤后移入卡片即可试用。");
     }
 
-    private async Task<bool> SystemAction(string action, int requestedSize, StoredTheme randomTheme = null)
+    private async Task<bool> SystemAction(string action, int requestedSize, StoredTheme target = null, bool automatic = false)
     {
         if (!canWriteWindows)
         {
             Notice("隔离测试库仅用于验证界面和皮肤读取。");
             return false;
         }
-        bool automatic = randomTheme != null;
-        StoredTheme requested = randomTheme ?? selected;
+        StoredTheme requested = target ?? selected;
         if (action == "Apply" && requested == null) return false;
         SetBusy(true, action);
         var timer = System.Diagnostics.Stopwatch.StartNew();
@@ -527,8 +597,21 @@ internal sealed partial class WebWindow : IDisposable
                 family = allDefault ? null : requested.FamilyId;
                 if (requestedSize > 0) size = requestedSize;
                 system = "Windows 当前：" + (allDefault ? "Windows 默认" : requested.Name);
-                Post(new { type = "status", active, family, system, size });
-                Notice(automatic ? "已随机切换到「" + requested.Name + "」。" : "已应用 · " + requested.Roles.Count + " 个自定义、" + (15 - requested.Roles.Count) + " 个默认", undo: true);
+                windowsScheme = null;
+                PublishSystemStatus();
+                string warning = null;
+                if (target == null && skinPreferences.For(requested).Size != requestedSize)
+                {
+                    try
+                    {
+                        skinPreferences.Save(requested, size: requestedSize);
+                        Post(new { type = "skinPreference", theme = requested.Id, preferences = skinPreferences.For(requested), field = "size" });
+                    }
+                    catch (Exception error) { warning = "已应用到 Windows，但未能记住大小。" + error.Message; }
+                }
+                Notice(warning ?? (automatic ? "已随机切换到「" + requested.Name + "」。" :
+                    "已应用「" + requested.Name + "」 · " + requested.Roles.Count + " 个自定义、" + (15 - requested.Roles.Count) + " 个默认"),
+                    warning == null ? "" : "error", undo: true);
             }
             else if (action == "Undo") Notice("已撤销上次系统变更。");
             else if (action == "Reset") Notice("已恢复 Windows 默认。", undo: true);
@@ -539,7 +622,7 @@ internal sealed partial class WebWindow : IDisposable
         {
             if (!automatic) Post(new { type = "progress", open = false });
             SetBusy(false, null);
-            if (!automatic && action == "Apply") Post(new { type = "applyResult", applied, selected = selected?.Id });
+            if (!automatic && action == "Apply") Post(new { type = "applyResult", applied, selected = requested.Id });
             await CheckSystem();
         }
         return applied;
@@ -560,7 +643,26 @@ internal sealed partial class WebWindow : IDisposable
         return list.Cast<object>().OfType<string>().Where(path => path.Length > 0 && Path.IsPathRooted(path)).ToArray();
     }
 
-    private async Task ApplyRandom(bool manual)
+    private async Task ApplyShortcut(string action)
+    {
+        if (action != "previous" && action != "next" && action != "reset") return;
+        if (ready.Task.Status != TaskStatus.RanToCompletion || RotationBlocked() || checking)
+        { Notice("请完成当前操作后再使用快捷键。"); return; }
+        await CheckSystem();
+        if (RotationBlocked() || systemKind == null || systemKind == "Interrupted")
+        { Notice("请完成当前操作后再使用快捷键。"); return; }
+        if (action == "reset") { await SystemAction("Reset", 0); return; }
+        var available = RefreshEligible().OrderByDescending(theme => skinPreferences.For(theme).Favorite).ToList();
+        int index = available.FindIndex(theme => theme.FamilyId == family);
+        if (available.Count == 0 || (available.Count == 1 && index == 0))
+        { Notice("没有其他可切换的皮肤。"); return; }
+        if (index < 0) index = action == "next" ? 0 : available.Count - 1;
+        else index = (index + (action == "next" ? 1 : -1) + available.Count) % available.Count;
+        var target = available[index];
+        await SystemAction("Apply", skinPreferences.For(target).Size, target);
+    }
+
+    private async Task ApplyRandom(bool manual, bool selectedPool)
     {
         if (ready.Task.Status != TaskStatus.RanToCompletion || RotationBlocked())
         {
@@ -568,12 +670,6 @@ internal sealed partial class WebWindow : IDisposable
             return;
         }
 
-        var eligible = themes.Where(theme => theme.Roles.Count > 0 && theme.Roles.Keys.All(role => library.AssetPath(theme, role) != null)).ToArray();
-        if (eligible.Length < 2)
-        {
-            Post(new { type = "randomResult", result = "insufficient", manual });
-            return;
-        }
         if (checking)
         {
             Post(new { type = "randomResult", result = "blocked", manual });
@@ -585,13 +681,15 @@ internal sealed partial class WebWindow : IDisposable
             Post(new { type = "randomResult", result = "blocked", manual });
             return;
         }
-        var candidates = eligible.Where(theme => theme.FamilyId != family && themes.Contains(theme)).ToArray();
-        if (candidates.Length == 0)
+        var eligible = RefreshEligible().Where(theme => !selectedPool || skinPreferences.For(theme).InPool).ToArray();
+        var candidates = eligible.Where(theme => theme.FamilyId != family).ToArray();
+        if (eligible.Length < 2 || candidates.Length == 0)
         {
             Post(new { type = "randomResult", result = "insufficient", manual });
             return;
         }
-        bool switched = await SystemAction("Apply", 0, candidates[random.Next(candidates.Length)]);
+        var target = candidates[random.Next(candidates.Length)];
+        bool switched = await SystemAction("Apply", skinPreferences.For(target).Size, target, automatic: true);
         Post(new { type = "randomResult", result = switched ? "applied" : "failed", manual });
     }
 
@@ -644,9 +742,10 @@ internal sealed partial class WebWindow : IDisposable
                     family = kind == "Applied" ? Get(state, "FamilyId") : null;
                     object value;
                     if (state != null && state.TryGetValue("PointerSize", out value) && value is int) size = (int)value;
-                    system = "Windows 当前：" + (kind == "Applied" ? Get(state, "Name") : kind == "Default" ? "Windows 默认" :
-                        kind == "Changed" ? "系统已更改" : kind == "Interrupted" ? "等待恢复" : kind == "External" ? "外部方案" : "无法读取");
-                    Post(new { type = "status", active, family, system, size });
+                    ReadCurrentWindowsScheme(state, kind);
+                    system = "Windows 当前：" + (windowsScheme?.Name ?? (kind == "Applied" ? Get(state, "Name") :
+                        kind == "Default" ? "Windows 默认" : kind == "Interrupted" ? "等待恢复" : "无法读取"));
+                    PublishSystemStatus();
                     if (canWriteWindows && kind == "Interrupted" && !recoveryProbed)
                     {
                         recoveryProbed = true;
@@ -655,7 +754,11 @@ internal sealed partial class WebWindow : IDisposable
                 }
             } while (checkAgain && !busy && !closed.IsCancellationRequested);
         }
-        catch (Exception error) { if (!closed.IsCancellationRequested) Notice("无法读取 Windows 方案。" + error.Message, "error"); }
+        catch (Exception error)
+        {
+            systemKind = null;
+            if (!closed.IsCancellationRequested) Notice("无法读取 Windows 方案。" + error.Message, "error");
+        }
         finally { checking = false; }
     }
 }

@@ -44,7 +44,7 @@ function Build-Executable($Name, $Kind, [string[]]$Sources, [Microsoft.CodeAnaly
 
 $backend = @(
     (Join-Path $PSScriptRoot 'Program.cs')
-    (Get-ChildItem -LiteralPath (Join-Path $repo 'library'),(Join-Path $repo 'runtime'),(Join-Path $repo 'webview') -File -Filter '*.cs' | Sort-Object Name).FullName
+    (Get-ChildItem -LiteralPath (Join-Path $repo 'library'),(Join-Path $repo 'runtime'),(Join-Path $repo 'webview') -File -Filter '*.cs' | Where-Object { $_.Name -ne 'AppWatch.cs' } | Sort-Object Name).FullName
 )
 Build-Executable 'CursorStudio.Backend' ([Microsoft.CodeAnalysis.OutputKind]::ConsoleApplication) $backend $embedded
 Build-Executable 'CursorStudio.Update' ([Microsoft.CodeAnalysis.OutputKind]::WindowsApplication) @((Join-Path $repo 'installer\DesktopUpdate.cs')) $null

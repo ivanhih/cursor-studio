@@ -71,6 +71,7 @@ internal static class CursorArtwork
 
     internal static Preview ReadBytes(byte[] bytes, string extension, bool animate, int targetEdge)
     {
+        CursorFileValidation.NormalizeAniRiffLength(bytes, extension);
         CursorFileValidation.Validate(bytes, extension);
         if (extension.Equals(".ani", StringComparison.OrdinalIgnoreCase)) return ReadAniArtwork(bytes, animate, targetEdge);
         ImageVariant variant = SelectImageDirectory(bytes, 0, targetEdge);

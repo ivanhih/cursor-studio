@@ -1,7 +1,7 @@
 {
   "name": "cursor-studio",
   "productName": "Cursor Studio",
-  "version": "0.6.1",
+  "version": "1.0.0",
   "description": "A Windows cursor theme manager",
   "author": "ivanhih",
   "private": true,
@@ -30,7 +30,7 @@
       {
         "from": "dist/native",
         "to": "native",
-        "filter": ["CursorStudio.Backend.exe", "CursorStudio.Update.exe"]
+        "filter": ["CursorStudio.Backend.exe", "CursorStudio.Update.exe", "CursorStudio.AppWatch.exe"]
       }
     ],
     "win": {
@@ -39,8 +39,12 @@
       "artifactName": "CursorStudio-Setup-v${version}-Win11-x64.${ext}"
     },
     "nsis": {
-      "oneClick": true,
+      "oneClick": false,
       "perMachine": false,
+      "selectPerMachineByDefault": false,
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false,
+      "uninstallDisplayName": "Cursor Studio",
       "runAfterFinish": true,
       "createDesktopShortcut": false,
       "shortcutName": "Cursor Studio"

@@ -27,18 +27,18 @@ internal sealed class CursorRole
     public static readonly CursorRole[] All = {
         new CursorRole("Arrow", "普通选择", "normal", "pointer", "正常选择", "正常"),
         new CursorRole("Help", "帮助选择", "help select", "帮助"),
-        new CursorRole("AppStarting", "后台工作", "working", "working in background", "后台运行"),
+        new CursorRole("AppStarting", "后台工作", "working", "work", "working in background", "后台运行"),
         new CursorRole("Wait", "忙碌", "busy", "等待"),
-        new CursorRole("Crosshair", "精确选择", "precision", "precision select", "十字"),
-        new CursorRole("IBeam", "文本选择", "text", "text select", "文本"),
-        new CursorRole("NWPen", "手写", "handwriting", "pen"),
-        new CursorRole("No", "不可用", "unavailable", "forbidden"),
-        new CursorRole("SizeNS", "垂直调整", "resizeNS", "vertical resize", "上下"),
-        new CursorRole("SizeWE", "水平调整", "resizeEW", "horizontal resize", "左右"),
-        new CursorRole("SizeNWSE", "左上／右下调整", "resizeNWSE", "diagonal resize 1"),
-        new CursorRole("SizeNESW", "右上／左下调整", "resizeNESW", "diagonal resize 2"),
+        new CursorRole("Crosshair", "精确选择", "precision", "precision select", "cross", "十字"),
+        new CursorRole("IBeam", "文本选择", "text", "text select", "beam", "文本"),
+        new CursorRole("NWPen", "手写", "handwriting", "handwrt", "pen"),
+        new CursorRole("No", "不可用", "unavailable", "unavailiable", "forbidden", "not allowed"),
+        new CursorRole("SizeNS", "垂直调整", "resizeNS", "vertical", "vertical resize", "veritical", "veritical resize", "vert", "ns", "上下"),
+        new CursorRole("SizeWE", "水平调整", "resizeEW", "horizontal", "horizontal resize", "horz", "levelling", "leveling", "ew", "we", "左右"),
+        new CursorRole("SizeNWSE", "左上／右下调整", "resizeNWSE", "diagonal 1", "diagonal resize 1", "dgn1", "diag1", "resize1", "nwse"),
+        new CursorRole("SizeNESW", "右上／左下调整", "resizeNESW", "diagonal 2", "diagonal resize 2", "dgn2", "diag2", "resize2", "nesw"),
         new CursorRole("SizeAll", "移动", "move"),
-        new CursorRole("UpArrow", "备用选择", "alternate", "alternate select"),
+        new CursorRole("UpArrow", "备用选择", "alternate", "alternate select", "alt"),
         new CursorRole("Hand", "链接选择", "link", "link select", "链接")
     };
 }
@@ -362,6 +362,55 @@ internal sealed class DesktopLibrary
     [System.Runtime.InteropServices.DllImport("kernel32.dll", EntryPoint = "CreateHardLinkW", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
     private static extern bool CreateHardLink(string path, string source, IntPtr reserved);
 
+    internal ThemeDraft ReadRegisteredScheme(string name, IDictionary<string, string> roleFiles, CancellationToken token)
+    {
+        var importer = new ImportFiles(token);
+        var draft = importer.Draft;
+        draft.Name = new String((name ?? "").Where(c => !Char.IsControl(c)).Take(100).ToArray()).Trim();
+        if (draft.Name.Length == 0) draft.Name = "Windows 指针方案";
+        var labels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (CursorRole role in CursorRole.All)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!roleFiles.TryGetValue(role.Id, out string file)) continue;
+            if (!labels.TryGetValue(file, out string label))
+            {
+                label = role.Id + "/" + Path.GetFileName(file);
+                labels.Add(file, label);
+                try { importer.ReadFile(file, label); }
+                catch (Exception error) when (error is IOException || error is InvalidDataException || error is UnauthorizedAccessException || error is ArgumentException)
+                { draft.Notes.Add(role.Label + "：无法读取指针文件。"); }
+            }
+            if (draft.Files.ContainsKey(label)) draft.Roles.Add(role.Id, label);
+        }
+        if (draft.Roles.Count == 0) throw new InvalidDataException("方案中没有可以导入的指针文件。");
+        return draft;
+    }
+
+    internal ThemeDraft ReadStoreArchive(string source, string name, string folder, string[] filenames, CancellationToken token)
+    {
+        if (filenames.Length != CursorRole.All.Length || folder == null)
+            throw new InvalidDataException("商店的指针角色表无效。");
+        var batch = new ImportFiles(token);
+        batch.ReadZip(source, folder);
+        var draft = batch.Draft;
+        draft.Name = name;
+        for (int i = 0; i < CursorRole.All.Length; i++)
+        {
+            string[] matches = draft.Files.Keys.Where(file =>
+                String.Equals(Path.GetFileName(file), filenames[i], StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+            if (matches.Length != 1)
+            {
+                string reason = draft.Notes.FirstOrDefault(note => note.Contains("/" + filenames[i] + "："));
+                throw new InvalidDataException("最新版无法导入「" + CursorRole.All[i].Label + "」。" + reason);
+            }
+            draft.Roles.Add(CursorRole.All[i].Id, matches[0]);
+        }
+        foreach (string extra in draft.Files.Keys.Except(draft.Roles.Values, StringComparer.OrdinalIgnoreCase).ToArray())
+            draft.Files.Remove(extra);
+        return draft;
+    }
+
     public ThemeDraft Read(string[] inputs, CancellationToken token)
     {
         if (inputs.Length == 0) throw new InvalidDataException("未选择文件");
@@ -500,21 +549,32 @@ internal sealed class DesktopLibrary
             return path;
         }
 
-        public void ReadZip(string source)
+        public void ReadZip(string source, string folder = null)
         {
             if (IsLink(source)) throw new InvalidDataException("不能导入链接文件");
             using (var stream = File.OpenRead(source))
             {
                 if (stream.Length > MaxBytes) throw new InvalidDataException("ZIP 文件超过 100 MiB");
                 using (var archive = new ZipArchive(stream, ZipArchiveMode.Read))
+                {
+                    if (folder != null && archive.Entries.Count > 8192)
+                        throw new InvalidDataException("商店 ZIP 文件目录超出限制。");
                     foreach (ZipArchiveEntry entry in archive.Entries)
                     {
+                        if (folder != null)
+                        {
+                            string entryPath = entry.FullName.Replace('\\', '/');
+                            bool matches = folder.Length == 0 ? !entryPath.Contains("/") :
+                                ("/" + entryPath).IndexOf("/" + folder + "/", StringComparison.OrdinalIgnoreCase) >= 0;
+                            if (!matches) continue;
+                        }
                         bool directory = entry.FullName.EndsWith("/", StringComparison.Ordinal) || entry.FullName.EndsWith("\\", StringComparison.Ordinal);
                         if (((entry.ExternalAttributes >> 16) & 0xf000) == 0xa000 || (entry.ExternalAttributes & (int)FileAttributes.ReparsePoint) != 0)
                             throw new InvalidDataException("压缩包内包含链接");
                         string name = Register(directory ? entry.FullName.Substring(0, entry.FullName.Length - 1) : entry.FullName, entry.Length);
                         if (!directory) ReadResource(name, entry.Length, entry.Open);
                     }
+                }
             }
         }
 
@@ -562,6 +622,7 @@ internal sealed class DesktopLibrary
                 if (stream.ReadByte() != -1) throw new InvalidDataException("文件长度改变：" + name);
             }
             if (!cursor) { Metadata.Add(name, bytes); return; }
+            CursorFileValidation.NormalizeAniRiffLength(bytes, extension);
             try { CursorFileValidation.Validate(bytes, extension); Draft.Files.Add(name, bytes); }
             catch (InvalidDataException error) { Draft.Notes.Add(name + "：" + error.Message); }
         }

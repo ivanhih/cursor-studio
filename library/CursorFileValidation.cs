@@ -5,6 +5,15 @@ internal static class CursorFileValidation
 {
     public const int MaxFileBytes = 8 * 1024 * 1024;
 
+    internal static void NormalizeAniRiffLength(byte[] bytes, string extension)
+    {
+        if (!extension.Equals(".ani", StringComparison.OrdinalIgnoreCase) || bytes.Length < 12 ||
+            !Tag(bytes, 0, "RIFF") || !Tag(bytes, 8, "ACON") || U32(bytes, 4) != bytes.Length) return;
+        // Some exporters count the eight-byte RIFF header in the stored payload length.
+        int length = bytes.Length - 8;
+        for (int i = 0; i < 4; i++) bytes[4 + i] = (byte)(length >> (8 * i));
+    }
+
     public static void Validate(byte[] bytes, string extension)
     {
         Require(bytes.Length <= MaxFileBytes, "文件超过 8 MiB");
@@ -40,8 +49,10 @@ internal static class CursorFileValidation
         if (header == 0x474e5089)
         {
             Require(size >= 45 && U32(bytes, start + 4) == 0x0a1a0a0d &&
-                Big32(bytes, start + 8) == 13 && Tag(bytes, start + 12, "IHDR") &&
-                Big32(bytes, start + 16) == width && Big32(bytes, start + 20) == height, "PNG 光标尺寸或文件头无效");
+                Big32(bytes, start + 8) == 13 && Tag(bytes, start + 12, "IHDR"), "PNG 光标文件头无效");
+            // Some Windows cursor packs store a larger PNG for a nominal directory size.
+            uint pngWidth = Big32(bytes, start + 16), pngHeight = Big32(bytes, start + 20);
+            Require(pngWidth >= width && pngWidth <= 256 && pngHeight >= height && pngHeight <= 256, "PNG 光标尺寸无效");
             int end = start + size;
             bool imageData = false;
             for (int at = start + 8; at <= end - 12;)
@@ -114,9 +125,14 @@ internal static class CursorFileValidation
         Require(frames > 0 && frames == actualFrames, "ANI 帧表不完整");
         if (sequence >= 0)
         {
-            Require(sequenceBytes == steps * 4 && (flags & 2) != 0, "ANI 帧序列长度无效");
+            bool hasSequenceFlag = (flags & 2) != 0;
+            Require(sequenceBytes == steps * 4 && (hasSequenceFlag || steps == frames), "ANI 帧序列长度无效");
             for (int index = 0; index < steps; index++)
-                Require(U32(bytes, sequence + index * 4) < frames, "ANI 帧序列越界");
+            {
+                uint frame = U32(bytes, sequence + index * 4);
+                // An unflagged identity sequence plays the same as the implicit frame order.
+                Require(frame < frames && (hasSequenceFlag || frame == index), "ANI 帧序列越界或缺少序列标志");
+            }
         }
         else Require((flags & 2) == 0 && steps == frames, "ANI 缺少帧序列");
         if (rate >= 0) Require(rateBytes == steps * 4, "ANI 帧速率表长度无效");

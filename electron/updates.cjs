@@ -66,25 +66,27 @@ async function latestRelease(fetcher = fetch) {
   return response.json();
 }
 
-async function openDownload(url, fetcher) {
-  const signal = AbortSignal.timeout(20 * 60 * 1000);
+async function openDownload(url, fetcher, additionalOrigin, externalSignal) {
+  const timeout = AbortSignal.timeout(20 * 60 * 1000);
+  const signal = externalSignal ? AbortSignal.any([timeout, externalSignal]) : timeout;
   for (let redirect = 0; redirect < 6; redirect++) {
+    signal.throwIfAborted();
     const address = new URL(url);
-    if (!githubOrigins.has(address.origin) || address.username || address.password) {
-      throw new Error('更新下载重定向到未授权的来源。');
+    if ((!githubOrigins.has(address.origin) && address.origin !== additionalOrigin) || address.username || address.password) {
+      throw new Error('GitHub 下载重定向到未授权的来源。');
     }
     const response = await fetcher(address, { redirect: 'manual', signal, headers: { 'User-Agent': 'Cursor-Studio' } });
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       const location = response.headers.get('location');
       if (response.body) await response.body.cancel();
-      if (!location) throw new Error('更新下载重定向无效。');
+      if (!location) throw new Error('GitHub 下载重定向无效。');
       url = new URL(location, address);
       continue;
     }
-    if (response.status !== 200 || !response.body) throw new Error(`更新包下载失败（${response.status}）。`);
-    return response.body;
+    if (response.status !== 200 || !response.body) throw new Error('GitHub 文件下载失败（' + response.status + '）。');
+    return response;
   }
-  throw new Error('更新下载重定向过多。');
+  throw new Error('GitHub 下载重定向过多。');
 }
 
 async function matchesFile(file, asset) {
@@ -101,25 +103,44 @@ async function matchesFile(file, asset) {
 }
 
 async function downloadRelease(asset, destination, onProgress = () => {}, fetcher = fetch) {
+  if (!asset.hash) throw new Error('更新包缺少 SHA-256 校验信息。');
+  await downloadGitHubAsset(asset, destination, onProgress, fetcher);
+}
+
+async function downloadGitHubAsset(asset, destination, onProgress, fetcher, signal) {
   const temporary = `${destination}.part`;
   const hash = createHash('sha256');
+  const maximum = asset.maximum ?? maximumBytes;
+  let expected = asset.size;
   let received = 0;
   let lastProgress = -1;
   const verifier = new Transform({
     transform(chunk, ignored, done) {
+      if (signal?.aborted) return done(signal.reason || new Error('下载已取消。'));
       received += chunk.length;
-      if (received > asset.size) return done(new Error('更新包超过 GitHub 公布的大小。'));
+      if (received > (expected ?? maximum)) return done(new Error('GitHub 文件超过下载大小限制。'));
       hash.update(chunk);
-      const progress = Math.floor(received * 100 / asset.size);
-      if (progress !== lastProgress) { lastProgress = progress; onProgress(progress); }
+      const progress = expected ? Math.floor(received * 100 / expected) : null;
+      if (progress !== lastProgress || progress === null) {
+        lastProgress = progress;
+        onProgress(progress, { received, total: expected ?? null });
+      }
       done(null, chunk);
     }
   });
   try {
     await fsp.rm(temporary, { force: true });
-    const body = await openDownload(asset.url, fetcher);
-    await pipeline(Readable.fromWeb(body), verifier, fs.createWriteStream(temporary, { flags: 'wx' }));
-    if (received !== asset.size || hash.digest('hex') !== asset.hash) throw new Error('更新包 SHA-256 校验失败。');
+    const response = await openDownload(asset.url, fetcher, asset.additionalOrigin, signal);
+    if (expected == null && !response.headers.get('content-encoding')) {
+      const length = Number(response.headers.get('content-length'));
+      if (Number.isSafeInteger(length) && length > 0) expected = length;
+    }
+    if (expected > maximum) { await response.body.cancel(); throw new Error('GitHub 文件超过下载大小限制。'); }
+    const streams = [Readable.fromWeb(response.body), verifier, fs.createWriteStream(temporary, { flags: 'wx' })];
+    if (signal) await pipeline(...streams, { signal });
+    else await pipeline(...streams);
+    if (received === 0 || expected != null && received !== expected) throw new Error('下载文件的大小与 GitHub 发布记录不符。');
+    if (asset.hash && hash.digest('hex') !== asset.hash) throw new Error('下载文件的 SHA-256 校验失败。');
     await fsp.rename(temporary, destination);
   } catch (error) {
     await fsp.rm(temporary, { force: true }).catch(() => {});
@@ -191,4 +212,4 @@ class UpdateService {
   }
 }
 
-module.exports = { compareVersions, selectRelease, downloadRelease, latestRelease, UpdateService };
+module.exports = { compareVersions, selectRelease, downloadRelease, downloadGitHubAsset, latestRelease, UpdateService };
